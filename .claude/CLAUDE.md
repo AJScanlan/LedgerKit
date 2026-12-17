@@ -4,7 +4,7 @@ Durable conversation-state engine for Foundation Models apps on Apple platforms 
 
 ## Two source-of-truth documents
 
-- **`Documentation/SPEC.md`** — the **contract** (**rev 12**, thirteen items landed 2026-10-04 at M9 Phase 4, Appendix J, and **ratified at the `0.1.0` tag** per D67; rev 11 at the M8 boundary, Appendix I). Further amendments open **rev 13**. Semantics defined here are binding; type names in it are illustrative ("bikesheddable; semantics not").
+- **`Documentation/SPEC.md`** — the **contract** (**rev 12**, thirteen items landed 2026-10-04 at M9 Phase 4, Appendix J, and **ratified at the `0.1.0` tag** per D67; rev 11 at the M8 boundary, Appendix I). **Rev 13 is open** (Appendix K: two phasing items from Whisper). Semantics defined here are binding; type names in it are illustrative ("bikesheddable; semantics not").
 - **`Documentation/ROADMAP.md`** — the **build order** (milestones M0–M9).
 - **`Documentation/ADR/`** — three ADRs. **ADR-001 owns the event encoding** (tagged JSON, discriminator registry, tolerant terminals, timestamp canonicalization R-5); ADR-002 identifiers; ADR-003 persistence/GRDB. ADR-001's sentinel *strings* are explicitly non-contractual — assert on typed cases, never prose.
 - **On any conflict, the spec wins and the roadmap is stale — fix the roadmap.** (The roadmap states this rule itself.)
