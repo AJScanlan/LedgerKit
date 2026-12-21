@@ -41,6 +41,9 @@ to it. It consumes `any LanguageModel`, normalizes provider errors into
 by the store. It applies streaming partials at display cadence rather than at
 disk-flush cadence, which is why a UI can show smooth text without the log growing
 a row per character.
+A consumer that is not SwiftUI reads the same view as ``ConversationUpdates``,
+from ``ConversationStore/updates(of:mapping:)``: `Sendable` values, current first,
+with no main actor involved.
 
 ## Topics
 
@@ -74,6 +77,7 @@ a row per character.
 ### Observing state
 
 - ``ConversationProjection``
+- ``ConversationUpdates``
 - ``ConversationListProjection``
 
 ### Errors and recovery

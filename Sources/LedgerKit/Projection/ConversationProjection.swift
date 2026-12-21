@@ -66,30 +66,31 @@ public final class ConversationProjection {
 
     private let store: ConversationStore
     private let id: ConversationID
-    private let mapping: RecoverabilityMapping
     private let displayCadence: Duration
 
-    /// The dead-log answer, cached so a delta costs one overlay rather than a
-    /// re-classification. Refreshed only on `.changed`.
+    /// The fold, its classification and the reconciled live set — the same value
+    /// ``ConversationUpdates`` keeps, so the two readers cannot disagree about what
+    /// is live (rev 13). ``conversation`` is its rendering, re-published on apply.
+    private var state: LiveConversation
+
+    /// The dead-log answer the overlay is applied to.
     ///
     /// Internal for ``folded``'s reason — P2's `overlaying:` argument.
-    private(set) var classified: Conversation
-    /// The folded layer beneath it — needed to route a generation to its message
-    /// when pruning the live set, which is a *folded* property (`attemptID`).
+    var classified: Conversation { state.classified }
+    /// The folded layer beneath it.
     ///
     /// Internal rather than private for `ConversationStore.liveGenerations`' reason:
     /// it exists to be **observed**. P2's predicate takes `foldedFrom:` and `live:`,
     /// and it must be handed the very fold and live set this projection rendered
     /// from — reading them back off the store instead would check a different pair
     /// and quietly stop testing the projection.
-    private(set) var folded: FoldedState
-    private var messageForGeneration: [GenerationAttemptID: MessageID] = [:]
+    var folded: FoldedState { state.folded }
     /// What the store says is streaming, keyed by generation, each value the **whole**
-    /// partial (D47). Never accumulated here — assigned.
+    /// partial (D47).
     ///
     /// Internal for ``folded``'s reason: P2 checks the projection against the live
     /// set it actually used.
-    private(set) var live: LiveSet = [:]
+    var live: LiveSet { state.live }
 
     /// Nonisolated so ``deinit`` can cancel it — see ``FeedHandle``.
     private let feed = FeedHandle()
@@ -142,7 +143,6 @@ public final class ConversationProjection {
     ) async throws {
         self.store = store
         self.id = conversation
-        self.mapping = mapping
         self.displayCadence = displayCadence
 
         // **Subscribe first, read second.** Reading first leaves a window in which a
@@ -151,28 +151,12 @@ public final class ConversationProjection {
         // re-reading is idempotent. No atomicity argument needed — just an order.
         let notifications = await store.notifications()
 
-        let state = try await store.foldedState(of: conversation)
-        let dead = classify(state, mapping: mapping)
-        // Attaching **mid-generation** is an ordinary case (list → detail
-        // navigation), and without this the first render would show `.interrupted`
-        // for something still streaming — right up until the next delta.
+        let folded = try await store.foldedState(of: conversation)
         let storeLive = await store.liveSet(of: conversation)
+        let state = LiveConversation(folded: folded, storeLive: storeLive, mapping: mapping)
 
-        // **Reconciled here too, not only on re-pull** (D50.3). Attaching is a
-        // read of both layers at slightly different instants, so it can land in
-        // the same window a re-pull can — between a terminal's append and its
-        // slot's release — where the store still names a generation the log has
-        // finished. Without this the overlay flipped a `.complete` message to
-        // `.streaming` and, because that terminal's `.changed` was published
-        // before this subscription existed, nothing ever arrived to correct it.
-        let routing = Self.routing(in: state)
-        let live = Self.reconciled(storeLive, with: storeLive, routing: routing, against: dead)
-
-        self.folded = state
-        self.classified = dead
-        self.messageForGeneration = routing
-        self.live = live
-        self.conversation = overlay(dead, live: live)
+        self.state = state
+        self.conversation = state.rendered
         self.overlayApplications = 1
 
         feed.hold(Task { [weak self] in
@@ -201,7 +185,7 @@ public final class ConversationProjection {
             // the whole partial, so there is no accumulator to keep and nothing to
             // reconcile against the base. Applying the same notification twice is a
             // no-op, which is why P2's clause 1 cannot be broken from here.
-            record(partial, for: generation)
+            state.record(partial, for: generation)
             scheduleApply()
         case .changed:
             await repull()
@@ -222,9 +206,9 @@ public final class ConversationProjection {
     /// is currently invisible to the app, which is a candidate for a status surface
     /// if anything ever needs one.
     private func repull() async {
-        let state: FoldedState
+        let fresh: FoldedState
         do {
-            state = try await store.foldedState(of: id)
+            fresh = try await store.foldedState(of: id)
         } catch LedgerError.unknownConversation {
             isDeleted = true
             stop()
@@ -233,157 +217,13 @@ public final class ConversationProjection {
             return
         }
 
-        // **The store's live set is authoritative here, not the accumulated one**
-        // (M7 Phase 3, found by the tier-2 pipeline test). `.delta` notifications are
-        // a low-latency *update* between re-pulls; they are not the only way a
-        // generation becomes live. A generation that has started and produced no text
-        // yet has no delta to announce it — so a projection relying on deltas alone
-        // rendered `.interrupted` for something actively running, for the whole
-        // window between the start append and the first snapshot. Against a real
-        // model that window is however long the provider takes to say its first
-        // word, so every generation began with a visible flash of "interrupted" —
-        // the one state whose entire job is to mean *this is not running*.
-        //
-        // Re-reading closes it, and costs one actor read on a notification that is
-        // rare by construction (§9's index argument: non-delta events are the
-        // once-per-turn ones).
+        // The store's live set is authoritative on a re-pull — see
+        // `LiveConversation.repull(_:storeLive:)`. Costs one actor read on a
+        // notification that is rare by construction (§9's index argument:
+        // non-delta events are the once-per-turn ones).
         let storeLive = await store.liveSet(of: id)
-
-        folded = state
-        classified = classify(state, mapping: mapping)
-        messageForGeneration = Self.routing(in: state)
-        // **Merged, not assigned** — see ``record(_:for:)``. Either side can be the
-        // newer one: the store's view is read *now*, while a queued `.delta` was
-        // enqueued earlier and is still waiting to be processed.
-        for (generation, partial) in storeLive { record(partial, for: generation) }
-        live = Self.reconciled(live, with: storeLive, routing: messageForGeneration, against: classified)
+        state.repull(fresh, storeLive: storeLive)
         apply()
-    }
-
-    /// Records a generation's shown partial, **never shortening it**.
-    ///
-    /// The one ordering rule the projection needs, and it is needed because the live
-    /// set has two sources that can disagree about *when*. A `.delta` notification is
-    /// enqueued at the instant the store received it; `store.liveSet(of:)` is read at
-    /// the instant the re-pull asks. So a re-pull that suspends while deltas pile up
-    /// behind it returns a **newer** partial than the notifications still queued —
-    /// and applying those afterwards would walk the text backwards on screen.
-    ///
-    /// Measured, not anticipated: the tier-2 pipeline fix introduced exactly this, and
-    /// it showed up as the parallel suite failing a test that passed in isolation
-    /// every time. The window is a suspended re-pull, so it needs load to open.
-    ///
-    /// Comparing lengths is sound rather than a heuristic: a generation's partial is
-    /// **append-only** (§7.3 — `deltaAppended` cannot express anything else), so of
-    /// two values for one generation the longer is always the later. UTF-8 count
-    /// rather than `Character` count, matching `SnapshotDiff`'s rule one seam over.
-    private func record(_ partial: String, for generation: GenerationAttemptID) {
-        // **A generation the fold says has ended is not live, whatever a
-        // notification still in flight says** — tenet 2, applied at the one place
-        // entries entered the live set without consulting the log.
-        //
-        // ⚠️ **Found by a real failure, not by reading** (2026-09-28). Without this,
-        // `live` could hold a generation whose message had already classified to a
-        // terminal state, which is **P2 clause 3 violated at runtime** — and the
-        // overlay, correctly, renders what the live set says, so a `.complete`
-        // message flipped back to `.streaming` on screen. `reconciled(_:with:…)`
-        // prunes on exactly this condition, but it runs only on `.changed`; the
-        // `.delta` path had no equivalent, so anything arriving after the pruning
-        // re-pull resurrected the entry until the *next* re-pull healed it.
-        // `reconciled`'s doc claimed that could not happen, on FIFO-ordering
-        // grounds; the trace disagreed, which is why the invariant is now enforced
-        // where entries are created rather than argued from delivery order.
-        //
-        // **Not the read-side repair `overlay(_:live:)` warns against.** That
-        // warning is about rendering: given a live set, show it faithfully rather
-        // than second-guess it, so a store defect surfaces instead of hiding. This
-        // is upstream of rendering — it is about what may *enter* the set — and it
-        // is the same category of rule as the length guard below.
-        //
-        // ⚠️ **The `nil` case must record**, and that is not an oversight: a
-        // generation whose start this projection has not folded yet has no message
-        // and no state, and it is exactly the just-started generation the store's
-        // live set exists to make live before any delta arrives. Rejecting it would
-        // reintroduce the flash of `.interrupted` that ``repull()`` documents.
-        if let message = messageForGeneration[generation],
-           let state = classified.messages[message]?.state {
-            guard case .interrupted = state else { return }
-        }
-        guard partial.utf8.count >= (live[generation]?.utf8.count ?? 0) else { return }
-        live[generation] = partial
-    }
-
-    /// Keeps only the generations **both layers still agree are running** — the
-    /// projection's one reconciliation point (M8-PLAN D50.2/D50.3).
-    ///
-    /// Liveness has two sources that disagree about *when*, and each is right about
-    /// one end of a generation:
-    ///
-    /// - **The store's live set adds the just-started one.** A generation that has
-    ///   begun and produced no text has no delta to announce it, so without this the
-    ///   projection rendered `.interrupted` — the crash state — for something
-    ///   actively running, for as long as the provider took to say its first word.
-    /// - **The log retires the just-finished one.** The store still holds the slot
-    ///   `.running` between appending a terminal and releasing it, so for that
-    ///   instant its live set names a generation the log has already ended.
-    ///
-    /// Hence a **conjunction**, and both halves are load-bearing. Checked against
-    /// every window the audit enumerated:
-    ///
-    /// | Window | store live set | classified state | kept? |
-    /// |---|---|---|---|
-    /// | just started | present | `.interrupted` | **yes** — the case the store's view exists for |
-    /// | finished, slot not yet released | present | terminal | no — the log wins |
-    /// | finished, slot released | absent | terminal | no |
-    /// | **abandoned** (D50.1) | absent | `.interrupted` | **no** — the case F1 got wrong |
-    ///
-    /// The last row is the whole of F1 on this side: an abandoned generation is
-    /// `.interrupted` *forever*, so a state-only test keeps it forever. Adding the
-    /// store's view is what distinguishes "no terminal because it is still running"
-    /// from "no terminal because nobody could write one".
-    ///
-    /// **`static` so the initializer can use it too** (D50.3, F6). The attach path
-    /// had no prune at all, which stuck a *successfully completed* generation as
-    /// `.streaming` when a projection attached inside the wind-down window — and
-    /// worse, never healed, because that terminal's `.changed` was published before
-    /// the projection subscribed and `release` publishes nothing. Attach and re-pull
-    /// now reconcile through this one function rather than one of them remembering
-    /// to.
-    ///
-    /// ⚠️ **This used to claim that a stale queued `.delta` could not resurrect a
-    /// dropped entry**, reasoning from FIFO delivery per subscriber and `notify`
-    /// being synchronous with the state change. **A trace falsified it**
-    /// (2026-09-28): a `.delta` was recorded *after* a re-pull had already dropped
-    /// its generation and published the terminal view, flipping a `.complete`
-    /// message back to `.streaming` on screen until the next re-pull healed it.
-    ///
-    /// The reasoning was sound about the *stream* and wrong about the *invariant*:
-    /// ordering of deliveries does not by itself constrain what `record(_:for:)`
-    /// may put into the set, and this function — the only pruner — runs on
-    /// `.changed` alone. So the invariant is now enforced where entries are
-    /// created (see ``record(_:for:)``) rather than argued from delivery order, and
-    /// ``apply()`` counts violations continuously so a regression is named rather
-    /// than mistaken for a rendering bug. Kept as a correction rather than deleted:
-    /// the deleted version would have taken the lesson with it.
-    ///
-    /// - Parameters:
-    ///   - live: The shown live set — at attach this *is* `storeLive`, since nothing
-    ///     has been shown yet; on a re-pull it is the merge of queued deltas and the
-    ///     store's view (see ``record(_:for:)``).
-    ///   - storeLive: What the store says is running, read now.
-    private static func reconciled(
-        _ live: LiveSet,
-        with storeLive: LiveSet,
-        routing: [GenerationAttemptID: MessageID],
-        against classified: Conversation
-    ) -> LiveSet {
-        live.filter { generation, _ in
-            guard storeLive[generation] != nil,
-                  let message = routing[generation],
-                  case .interrupted = classified.messages[message]?.state
-            else { return false }
-            return true
-        }
     }
 
     // MARK: - Display cadence
@@ -418,14 +258,8 @@ public final class ConversationProjection {
         // than the one being reported. Tests assert this is zero, which turns a
         // timing-dependent flake into a named, deterministic failure the run it
         // happens in.
-        for (generation, _) in live {
-            guard let message = messageForGeneration[generation],
-                  let state = classified.messages[message]?.state
-            else { continue }   // not folded yet — legitimately live, see `record`
-            if case .interrupted = state { continue }
-            liveSetAnomalies += 1
-        }
-        conversation = overlay(classified, live: live)
+        liveSetAnomalies += state.liveSetAnomalies
+        conversation = state.rendered
         overlayApplications += 1
     }
 
@@ -435,18 +269,6 @@ public final class ConversationProjection {
         feed.cancel()
         tick?.cancel()
         tick = nil
-    }
-
-    /// Generation → message, from the **folded** layer.
-    ///
-    /// `static` so the initializer can call it before `self` is fully formed.
-    private static func routing(in state: FoldedState) -> [GenerationAttemptID: MessageID] {
-        var routing: [GenerationAttemptID: MessageID] = [:]
-        for message in state.messages.values {
-            guard let generation = message.attemptID else { continue }
-            routing[generation] = message.id
-        }
-        return routing
     }
 }
 
