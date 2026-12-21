@@ -66,7 +66,7 @@ public protocol GenerationDriving: Sendable {
     /// `nonisolated let`, which is exactly right for a value fixed at init. A
     /// descriptor that could change between the store reading it and the
     /// generation running would put a lie in the ledger.
-    var model: ModelDescriptor { get }
+    var descriptor: ModelDescriptor { get }
 
     /// Generates, streaming non-terminal signals into `channel`, and returns the
     /// one terminal outcome.

@@ -74,7 +74,7 @@ private enum Fold {
                     attemptID: generation,
                     parent: user,
                     state: .open(partial: "A valley fol"),
-                    model: ModelDescriptor(provider: "apple", model: "on-device", version: "27.0"),
+                    model: ModelDescriptor(provider: "apple", name: "on-device", version: "27.0"),
                     toolRecords: [ToolRecord(name: "search", status: .succeeded, duration: .milliseconds(847))],
                     timestamp: timestamp
                 ),

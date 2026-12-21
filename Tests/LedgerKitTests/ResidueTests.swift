@@ -429,7 +429,7 @@ struct PrivateCloudComputeResidueTests {
     /// **permanent wire data**; choosing it before anyone has run PCC would commit
     /// a name on a guess. Adding a static constant later is purely additive, so
     /// nothing is lost by waiting for the first real generation to inform it.
-    private static let descriptor = ModelDescriptor(provider: "apple", model: "private-cloud-compute")
+    private static let descriptor = ModelDescriptor(provider: "apple", name: "private-cloud-compute")
 
     /// **Question 1: is PCC a usable second provider at all, end to end?**
     ///

@@ -246,7 +246,7 @@ let driver = GenerationDriver(model: SystemLanguageModel.default)
 // a server model, via its own provider package
 let driver = GenerationDriver(
     model: anthropic,
-    descriptor: ModelDescriptor(provider: "anthropic", model: "claude-sonnet-4-5")
+    descriptor: ModelDescriptor(provider: "anthropic", name: "claude-sonnet-4-5")
 )
 ```
 

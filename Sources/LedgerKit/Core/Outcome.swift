@@ -98,7 +98,7 @@ public struct TokenUsage: Sendable, Codable, Equatable {
 /// lands in `StopInfo` at completion.
 public struct ModelDescriptor: Sendable, Codable, Hashable {
 
-    /// Apple's on-device model — `provider: "apple"`, `model: "system"`,
+    /// Apple's on-device model — `provider: "apple"`, `name: "system"`,
     /// `version: nil`.
     ///
     /// **The one descriptor LedgerKit may supply for you** (M9-PLAN D64.2), and
@@ -125,20 +125,32 @@ public struct ModelDescriptor: Sendable, Codable, Hashable {
     /// test would have caught it — branch-compare would simply, quietly, stop
     /// grouping. A test now asserts the convenience initializer's default **is**
     /// this value.
-    public static let appleSystem = Self(provider: "apple", model: "system")
+    public static let appleSystem = Self(provider: "apple", name: "system")
 
+    /// Who serves the model — `"apple"`, `"anthropic"`, and so on.
     public var provider: String
-    public var model: String
+    /// Which of the provider's models was requested — `"system"`,
+    /// `"claude-sonnet-4-5"`, and so on.
+    ///
+    /// Encoded under the key `"model"`, which is what every log since `0.1.0`
+    /// holds (ADR-001 R-2). The Swift name changed at rev 13 so that
+    /// `GenerationDriver(model:descriptor:)` no longer has two different
+    /// things called `model`; the wire did not.
+    public var name: String
+    /// The provider's version string for the model, or `nil` when the
+    /// provider does not report one.
     public var version: String?
 
-    public init(provider: String, model: String, version: String? = nil) {
+    public init(provider: String, name: String, version: String? = nil) {
         self.provider = provider
-        self.model = model
+        self.name = name
         self.version = version
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provider, model, version
+        case provider
+        case name = "model"
+        case version
     }
 }
 
