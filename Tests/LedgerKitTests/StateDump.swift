@@ -79,7 +79,7 @@ enum StateDump {
         ]
         if let generation = message.attemptID { parts.append("gen=\(generation)") }
         if let model = message.model {
-            parts.append("model=\(model.provider)/\(model.model)/\(model.version ?? "—")")
+            parts.append("model=\(model.provider)/\(model.name)/\(model.version ?? "—")")
         }
         parts.append("at=\(WireDate.string(from: message.timestamp))")
         if let terminal = message.terminalTimestamp {

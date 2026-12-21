@@ -1032,7 +1032,7 @@ public actor ConversationStore {
             // invented here (§7.8, D21 constraint 3): nothing reachable through
             // `any LanguageModel` exposes model identity, so the app supplies it
             // at driver init and the store copies it.
-            .generationStarted(generation: generation, message: assistant, parent: parent, model: driver.model),
+            .generationStarted(generation: generation, message: assistant, parent: parent, model: driver.descriptor),
             in: conversation
         ))
         if movingPath {

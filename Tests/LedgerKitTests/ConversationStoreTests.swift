@@ -569,9 +569,9 @@ struct StoreGenerationTests {
     func modelDescriptorFlowsFromTheDriver() async throws {
         let fixture = try StoreUnderTest()
         let convo = try await fixture.store.createConversation()
-        let claude = ModelDescriptor(provider: "anthropic", model: "claude-opus-5")
+        let claude = ModelDescriptor(provider: "anthropic", name: "claude-opus-5")
 
-        _ = try await fixture.store.send("hi", in: convo.id, using: ScriptedDriver(saying: "hello", model: claude))
+        _ = try await fixture.store.send("hi", in: convo.id, using: ScriptedDriver(saying: "hello", descriptor: claude))
 
         #expect(try await fixture.store.conversation(convo.id).messages[firstAssistant]?.model == claude)
     }

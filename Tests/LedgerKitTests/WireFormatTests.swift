@@ -20,7 +20,7 @@ enum Wire {
     static let parentID = MessageID(UUID(uuidString: "01980E5A-0000-7000-8000-00000000000D")!)
     static let generationID = GenerationAttemptID(UUID(uuidString: "01980E5A-0000-7000-8000-00000000000E")!)
 
-    static let model = ModelDescriptor(provider: "apple", model: "on-device", version: "27.0")
+    static let model = ModelDescriptor(provider: "apple", name: "on-device", version: "27.0")
 
     /// A fixed millisecond-precision stamp — the wire form's own precision, so
     /// this record is born canonical (ADR-001 R-5).
@@ -191,6 +191,24 @@ struct WireRoundTripTests {
             GenerationError.contextSizeExceeded(contextSize: 4_096, tokenCount: 5_120)
         ), as: UTF8.self)
         #expect(json == #"{"contextSize":4096,"kind":"contextSizeExceeded","tokenCount":5120}"#)
+    }
+
+    @Test("ModelDescriptor.name is still spelled \"model\" on the wire (rev 13)")
+    func modelDescriptorKeepsItsWireKey() throws {
+        // The Swift property was renamed `model` → `name` for 0.2 so that
+        // `GenerationDriver(model:descriptor:)` stops having two different
+        // things called `model`. The field key is ADR-001 wire format and is
+        // permanent, so the rename must stop at the property: every log written
+        // since 0.1.0 says `"model"`, and so must every log written after.
+        let descriptor = ModelDescriptor(provider: "apple", name: "system", version: "27.0")
+        let json = String(decoding: try WireJSON.encoder().encode(descriptor), as: UTF8.self)
+        #expect(json == #"{"model":"system","provider":"apple","version":"27.0"}"#)
+
+        let decoded = try WireJSON.decoder().decode(
+            ModelDescriptor.self,
+            from: Data(#"{"model":"system","provider":"apple"}"#.utf8)
+        )
+        #expect(decoded == .appleSystem)
     }
 
     @Test("the pre-widening form is byte-identical to a nil-payload encode (D17)")

@@ -1,9 +1,9 @@
 # LedgerKit v0.1 — Design Specification
 
-**Status:** **rev 13 — open since 2026-12-17; two items so far, both from Whisper (Appendix K).** Rev 12's amendments landed 2026-10-04 at M9 Phase 4 and ratified at the `0.1.0` tag (D67), alongside ADR-001 moving to Accepted and the corpus freeze. Rev 11 was ratified 2026-09-05 at the M8 boundary; rev 10 on 2026-08-16 at the M7 boundary; rev 9 on 2026-08-02 at the M6 boundary; rev 8 on 2026-07-28 at the M5 boundary; rev 7 on 2026-07-26 at the M4 boundary; rev 6 on 2026-07-26 at the M3 boundary; rev 5 on 2026-07-25 at the M2 boundary.
+**Status:** **rev 13 — open since 2026-12-17; three items so far, all from Whisper (Appendix K).** Rev 12's amendments landed 2026-10-04 at M9 Phase 4 and ratified at the `0.1.0` tag (D67), alongside ADR-001 moving to Accepted and the corpus freeze. Rev 11 was ratified 2026-09-05 at the M8 boundary; rev 10 on 2026-08-16 at the M7 boundary; rev 9 on 2026-08-02 at the M6 boundary; rev 8 on 2026-07-28 at the M5 boundary; rev 7 on 2026-07-26 at the M4 boundary; rev 6 on 2026-07-26 at the M3 boundary; rev 5 on 2026-07-25 at the M2 boundary.
 **Date:** 2026-12-17 (rev 12: 2026-10-04, rev 11: 2026-09-05, rev 10: 2026-08-16, rev 9: 2026-08-02, rev 8: 2026-07-28, rev 7: 2026-07-26, rev 6: 2026-07-26, rev 5: 2026-07-25, rev 4: 2026-07-13, rev 3: 2026-07-12, rev 2: 2026-07-12, rev 1: 2026-07-09)
 **Targets:** iOS 27 / macOS 27 (Foundation Models `LanguageModel` protocol as inference substrate)
-**Changes from rev 12:** Appendix K — two items from Whisper, the reference app, and the first revision opened by a consumer rather than a milestone. §12's v0.2 bullet gains what Whisper's M0 needs (an encryption hook with a key ID, and the compaction event pulled forward from v0.3); its v0.3 sync inbox gains the per-device envelope fields, deferred with the precondition that makes deferral free. No invariant weakens, no event kind changes, nothing touches the wire.
+**Changes from rev 12:** Appendix K — items from Whisper, the reference app, and the first revision opened by a consumer rather than a milestone. §12's v0.2 bullet gains what Whisper's M0 needs (an encryption hook with a key ID, and the compaction event pulled forward from v0.3); its v0.3 sync inbox gains the per-device envelope fields, deferred with the precondition that makes deferral free; and §11's descriptor naming is made consistent without moving its wire key. No invariant weakens, no event kind changes, nothing touches the wire.
 
 **Changes from rev 11:** Appendix J — M9's revision, and its character is different again: **six of its thirteen items exist because the document was behind its own implementation**, describing a design M7–M9 had built or declined while the forecasting sentence went unrevisited. Two items are new findings (P2's clause 3 must be checked continuously; PCC's quota surface was unaccounted for), two are **null results** written down so the next audit does not re-derive them, and one reopens §14 on a substrate nobody has run. All six batches landed. No invariant weakens, and **nothing touches the wire** — `Registry/tags.json` is byte-identical even across D62's rename.
 **Changes from rev 10:** Appendix I — M8's revision, and **three of its five items are the spec correcting itself rather than growing**: two because Beta 5 removed or added SDK surface, and one because *demonstrating* a DoD line showed the line claimed more than the system guarantees. The single new item (§7.4's flush cadence as the floor on display granularity) had been invisible for two milestones because the system had only ever been run against one provider. All four batches landed. No invariant weakens, and **nothing touches the wire**.
@@ -728,7 +728,7 @@ let driver = GenerationDriver(model: SystemLanguageModel.default,
 // genuinely unknown and a guess would be a fabrication in an append-only log.
 let remote = GenerationDriver(model: someLanguageModel,
                               descriptor: ModelDescriptor(provider: "acme",
-                                                          model: "acme-large",
+                                                          name: "acme-large",
                                                           version: "2026-07"),
                               toolRecording: .metadataOnly)
 
@@ -1655,6 +1655,17 @@ name are still owed.
   its precondition — **one writer per conversation until the fields land** — because the
   precondition is what makes deferral free, and ADR-003's reopening trigger (a second
   writer: a widget, an extension, or sync) is the same event that would break it.
+
+- **§11: the descriptor is called `descriptor` wherever it is a descriptor (from Whisper's
+  API audit; source-breaking, wire-neutral).** `GenerationDriver(model:descriptor:)` took a
+  `LanguageModel` as `model:` and exposed the descriptor it was given as a property *also*
+  called `model`, so `driver.model` was not the thing passed as `model:`. The property, and
+  the `GenerationDriving` requirement it satisfies, are now `descriptor`; and
+  `ModelDescriptor.model` is now `name`, so a descriptor reads `provider`/`name`/`version`
+  rather than repeating its own type's noun. **The field key stays `"model"`** — it is
+  ADR-001 wire format, frozen in `0.1.0`'s corpus — and a wire test pins the bytes.
+  `Message.model` keeps its name: a message has a model, and that property holds no second
+  thing the label could be confused with.
 
 **Considered and declined:**
 

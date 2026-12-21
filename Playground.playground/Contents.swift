@@ -75,7 +75,7 @@ log.append(.userMessageAppended(message: firstQuestion, content: "What's the cap
 // of this generation — there is no event that appends assistant text directly,
 // which is what makes the audit trail trustworthy (§6.1).
 log.append(.generationStarted(generation: generationA, message: answer, parent: firstQuestion,
-                          model: ModelDescriptor(provider: "apple", model: "system")))
+                          model: ModelDescriptor(provider: "apple", name: "system")))
 log.append(.deltaAppended(generation: generationA, text: "Dub"))
 log.append(.deltaAppended(generation: generationA, text: "lin"))
 log.append(.generationEnded(generation: generationA, outcome: .completed(StopInfo())))
@@ -87,7 +87,7 @@ log.append(.generationEnded(generation: generationA, outcome: .completed(StopInf
 // an `activePathChanged` in the same transaction: a generation the user asked for
 // must never stream invisibly.
 log.append(.generationStarted(generation: generationB, message: rateLimited, parent: firstQuestion,
-                          model: ModelDescriptor(provider: "apple", model: "system")))
+                          model: ModelDescriptor(provider: "apple", name: "system")))
 log.append(.activePathChanged(endpoint: rateLimited))
 log.append(.generationEnded(generation: generationB, outcome: .failed(.rateLimited(retryAfter: .seconds(30)))))
 

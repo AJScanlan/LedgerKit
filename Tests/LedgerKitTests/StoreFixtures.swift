@@ -541,7 +541,7 @@ final class ScriptedDriver: GenerationDriving {
         case pause(Latch)
     }
 
-    let model: ModelDescriptor
+    let descriptor: ModelDescriptor
     private let script: [Step]
     private let ending: Outcome
     private let requests = Mutex<[GenerationRequest]>([])
@@ -549,16 +549,16 @@ final class ScriptedDriver: GenerationDriving {
     init(
         _ script: [Step] = [],
         ending: Outcome = .completed(Fix.stopInfo),
-        model: ModelDescriptor = Fix.model
+        descriptor: ModelDescriptor = Fix.model
     ) {
         self.script = script
         self.ending = ending
-        self.model = model
+        self.descriptor = descriptor
     }
 
     /// One delta and a completion — the ordinary turn.
-    convenience init(saying text: String, model: ModelDescriptor = Fix.model) {
-        self.init([.delta(text)], model: model)
+    convenience init(saying text: String, descriptor: ModelDescriptor = Fix.model) {
+        self.init([.delta(text)], descriptor: descriptor)
     }
 
     /// The rehydration material the store handed over, per call (§7.1).

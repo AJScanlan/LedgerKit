@@ -112,7 +112,7 @@ final class AppModel {
 
     private var descriptor: ModelDescriptor {
         Self.isUITesting
-            ? ModelDescriptor(provider: "understudy", model: "scripted")
+            ? ModelDescriptor(provider: "understudy", name: "scripted")
             // The library's own constant since M9 (D64.2). This path holds an
             // `any LanguageModel`, so it cannot reach the `SystemLanguageModel`
             // convenience initializer's default — and hand-spelling durable wire
