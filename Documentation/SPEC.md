@@ -3,7 +3,7 @@
 **Status:** **rev 13 — open since 2026-12-17; three items so far, all from Whisper (Appendix K).** Rev 12's amendments landed 2026-10-04 at M9 Phase 4 and ratified at the `0.1.0` tag (D67), alongside ADR-001 moving to Accepted and the corpus freeze. Rev 11 was ratified 2026-09-05 at the M8 boundary; rev 10 on 2026-08-16 at the M7 boundary; rev 9 on 2026-08-02 at the M6 boundary; rev 8 on 2026-07-28 at the M5 boundary; rev 7 on 2026-07-26 at the M4 boundary; rev 6 on 2026-07-26 at the M3 boundary; rev 5 on 2026-07-25 at the M2 boundary.
 **Date:** 2026-12-17 (rev 12: 2026-10-04, rev 11: 2026-09-05, rev 10: 2026-08-16, rev 9: 2026-08-02, rev 8: 2026-07-28, rev 7: 2026-07-26, rev 6: 2026-07-26, rev 5: 2026-07-25, rev 4: 2026-07-13, rev 3: 2026-07-12, rev 2: 2026-07-12, rev 1: 2026-07-09)
 **Targets:** iOS 27 / macOS 27 (Foundation Models `LanguageModel` protocol as inference substrate)
-**Changes from rev 12:** Appendix K — items from Whisper, the reference app, and the first revision opened by a consumer rather than a milestone. §12's v0.2 bullet gains what Whisper's M0 needs (an encryption hook with a key ID, and the compaction event pulled forward from v0.3); its v0.3 sync inbox gains the per-device envelope fields, deferred with the precondition that makes deferral free; and §11's descriptor naming is made consistent without moving its wire key. No invariant weakens, no event kind changes, nothing touches the wire.
+**Changes from rev 12:** Appendix K — items from Whisper, the reference app, and the first revision opened by a consumer rather than a milestone. §12's v0.2 bullet gains what Whisper's M0 needs (an encryption hook with a key ID, and the compaction event pulled forward from v0.3); its v0.3 sync inbox gains the per-device envelope fields, deferred with the precondition that makes deferral free; and §11's descriptor naming is made consistent without moving its wire key and its read side gains an off-main-actor stream for consumers that are not SwiftUI. No invariant weakens, no event kind changes, nothing touches the wire.
 
 **Changes from rev 11:** Appendix J — M9's revision, and its character is different again: **six of its thirteen items exist because the document was behind its own implementation**, describing a design M7–M9 had built or declined while the forecasting sentence went unrevisited. Two items are new findings (P2's clause 3 must be checked continuously; PCC's quota surface was unaccounted for), two are **null results** written down so the next audit does not re-derive them, and one reopens §14 on a substrate nobody has run. All six batches landed. No invariant weakens, and **nothing touches the wire** — `Registry/tags.json` is byte-identical even across D62's rename.
 **Changes from rev 10:** Appendix I — M8's revision, and **three of its five items are the spec correcting itself rather than growing**: two because Beta 5 removed or added SDK surface, and one because *demonstrating* a DoD line showed the line claimed more than the system guarantees. The single new item (§7.4's flush cadence as the floor on display granularity) had been invisible for two milestones because the system had only ever been run against one provider. All four batches landed. No invariant weakens, and **nothing touches the wire**.
@@ -807,6 +807,13 @@ ForEach(projection.conversation.activeMessages) { message in
 // classification time and retroactively upgrades historical failures.
 let lenient = try await ConversationProjection(of: convo.id, in: store, mapping: myMapping)
 
+// The same view WITHOUT the main actor (rev 13) — for a consumer that is not
+// SwiftUI: a domain layer, a test, a widget timeline. Same overlay, same
+// reconciliation, same mapping parameter; Sendable values, newest-wins.
+for await current in try await store.updates(of: convo.id) {
+    render(current)            // first element: the conversation as of the call
+}                              // ends by itself only when the conversation is deleted
+
 // Conversation list — the index projection, not N reductions. Its own type,
 // not a property of the above: rev 10 records that a single facade owning both
 // was considered and declined (it would hold projections for conversations
@@ -836,7 +843,7 @@ Both projection initializers are `async throws` because attaching *reads the log
 
 **A deliberate deviation, documented:** Swift convention is that cancelled async work throws `CancellationError`. `send` (and `respond`/`regenerate`) instead *return* `.cancelled`, because cancellation here is a first-class ledger terminal — the recording operation itself *succeeded*. Throwing would split one semantic ("generation reached a terminal") across two channels. The boundary is §7.2's (rev 4): Task-cancel *before* `generationStarted` lands throws `CancellationError` — nothing started, convention holds; *after*, the call returns `.cancelled`. The rule of thumb for consumers: `try` guards "did it start"; the return value and the observed state answer "how did it end".
 
-**Isolation sketch (tenet 6):** `ConversationStore` is an actor and owns all writes. The observable projection is a `@MainActor @Observable` class fed by the store; deltas hop to the main actor as they arrive, independent of the *disk* flush cadence (§7.4). "About a frame" is what `@Observable` coalescing already provides, and the projection's own cadence knob is a work-reduction valve on top of it (rev 10) — not the mechanism that makes rendering smooth. The reducer is pure, `nonisolated` functions over `Sendable` values — no isolation, no clocks, no I/O. The liveness overlay (§7.4) is applied on the projection side — the reducer never learns what "live" means.
+**Isolation sketch (tenet 6):** `ConversationStore` is an actor and owns all writes. The observable projection is a `@MainActor @Observable` class fed by the store; deltas hop to the main actor as they arrive, independent of the *disk* flush cadence (§7.4). A consumer with no main actor reads the same view through `store.updates(of:)` (rev 13), which does its overlay work off the main actor and hands out `Sendable` `Conversation` values; both readers share one reconciliation, so they cannot disagree about what is live. "About a frame" is what `@Observable` coalescing already provides, and the projection's own cadence knob is a work-reduction valve on top of it (rev 10) — not the mechanism that makes rendering smooth. The reducer is pure, `nonisolated` functions over `Sendable` values — no isolation, no clocks, no I/O. The liveness overlay (§7.4) is applied on the projection side — the reducer never learns what "live" means.
 
 The pitch in one exhaustive `switch`: the compiler forces the app to handle interruption and recoverability. That switch statement is your code-aesthetics blog post made executable.
 
@@ -1656,6 +1663,48 @@ name are still owed.
   precondition is what makes deferral free, and ADR-003's reopening trigger (a second
   writer: a widget, an extension, or sync) is the same event that would break it.
 
+- **§11: the read side gains an off-main-actor stream, `ConversationStore.updates(of:mapping:)`
+  (from Whisper; additive).** `ConversationProjection` is `@MainActor @Observable`, which is
+  right for SwiftUI and wrong for everything else: Whisper's domain layer, which must not
+  import SwiftUI's isolation into its API, wrapped a projection in a `@MainActor` task over
+  `Observations` and re-yielded into an `AsyncStream`, so every streamed chunk hopped through
+  the main thread to reach a consumer that never wanted it. The semantics, which are the
+  contract (the names stay bikesheddable):
+  1. **Attach is the call, and it throws.** `async throws`, failing with
+     `unknownConversation` or a persistence failure exactly as the projection's initializer
+     does, for the same reason (rev 10): a conversation that does not exist has no first
+     value to give.
+  2. **Live when it returns.** The store subscription is taken *before* the log is read
+     (the projection's subscribe-first rule), so no change landing after the call returns
+     can be missed.
+  3. **Current value first.** The first element is the conversation as of attach, overlaid
+     with the live set, including a generation already mid-stream when the call is made —
+     so a just-started generation is `.streaming`, never a flash of `.interrupted`.
+  4. **The same view as the projection.** Each element is §7.4's
+     `overlay_live(reduce(…))`, through the *same* reconciliation code as
+     `ConversationProjection` (D50.1–D50.3 and the shown-partial-never-shortens rule), so
+     for the same inputs the two readers agree on every message's state.
+  5. **Newest wins.** The sequence buffers one element and replaces it, so a slow consumer
+     skips intermediate states and never the latest. That is lossless *for this element
+     type* — every element is a whole conversation, D47's argument one layer out — and it
+     means a consumer cannot fall behind a fast stream. Consecutive elements are never
+     equal.
+  6. **It ends by itself only on deletion.** Deletion finishes the sequence normally: §9
+     makes it irreversible, so there is nothing further to say, and ending is how a
+     sequence says "nothing further" — the stream analogue of the projection's
+     `isDeleted`. `Failure` is `Never`: a read failure that is not deletion keeps the
+     last good value and waits for the next notification, as the projection does —
+     stale, never wrong.
+  7. **Cancellation ends it.** Cancelling the consuming task, or dropping the sequence,
+     ends the subscription; no explicit stop exists or is needed.
+  8. **One consumer per call.** Each call is its own subscription; iterate it once. Two
+     readers call twice.
+
+  The internal store feed (`StoreNotification`) stays internal: publishing it would make
+  D38's mechanism a contract, and every consumer would then have to re-implement the
+  reconciliation that took three trace-found fixes to get right. No event, invariant or
+  wire shape changes.
+
 - **§11: the descriptor is called `descriptor` wherever it is a descriptor (from Whisper's
   API audit; source-breaking, wire-neutral).** `GenerationDriver(model:descriptor:)` took a
   `LanguageModel` as `model:` and exposed the descriptor it was given as a property *also*
@@ -1672,3 +1721,11 @@ name are still owed.
 - **Reserving empty envelope slots in v0.2.** A slot is wire format too, and its shape would
   still be a guess; a nullable field that every row leaves empty says nothing that
   `schema_version` does not already say.
+- **Making `ConversationProjection` nonisolated, or giving it an `AsyncSequence` property.**
+  The first breaks SwiftUI's `@Observable` contract for the reader it exists for; the
+  second still needs a main-actor object alive to produce values off the main actor.
+- **Publishing the store's notification feed.** See the item above: it is half a view, and
+  the other half is the hard part.
+- **A display-cadence parameter on the stream.** The projection has one because it renders
+  on every apply; the stream's newest-wins buffer already lets a consumer set its own pace,
+  so a timer would only add latency.

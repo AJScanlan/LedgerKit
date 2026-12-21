@@ -417,6 +417,10 @@ public actor ConversationStore {
         subscribers[token] = nil
     }
 
+    /// How many subscriptions are open. Test-facing, like `liveGenerations`: it
+    /// lets a test know a subscription ended rather than assume it did.
+    var subscriptionCount: Int { subscribers.count }
+
     /// Ends every subscription, so a consumer's `for await` returns.
     ///
     /// Test-facing, and it exists because the ordering contract can only be asserted
