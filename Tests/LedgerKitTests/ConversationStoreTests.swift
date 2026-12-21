@@ -562,6 +562,39 @@ struct StoreGenerationTests {
         #expect(read.messages[firstAssistant]?.stopInfo == Fix.stopInfo)
     }
 
+    /// Why `send`, `respond` and `regenerate` are `@discardableResult`: the
+    /// returned `Outcome` is a *copy* of the terminal, not the only record of
+    /// it. Every outcome is durable before the verb returns, so a caller that
+    /// reads state from the log (or a projection over it) loses nothing by
+    /// ignoring the value. This test discards all three, failure included,
+    /// and finds each in the log. It also compiles without a warning only
+    /// while the attribute is there.
+    @Test("a discarded outcome is still in the log")
+    func discardedOutcomesAreDurable() async throws {
+        let fixture = try StoreUnderTest()
+        let convo = try await fixture.store.createConversation()
+
+        try await fixture.store.send("hi", in: convo.id, using: ScriptedDriver(saying: "hello"))
+        try await fixture.store.regenerate(
+            firstAssistant,
+            in: convo.id,
+            using: ScriptedDriver([.delta("partial")], ending: .failed(.guardrailViolation))
+        )
+        try await fixture.store.respond(to: firstUser, in: convo.id, using: ScriptedDriver(saying: "again"))
+
+        let read = try await fixture.store.conversation(convo.id)
+        let replies = read.messages[firstUser]?.children.compactMap { read.messages[$0]?.state } ?? []
+        #expect(replies.count == 3)
+        #expect(replies.first == .complete(MessageContent(text: "hello")))
+        guard replies.count == 3, case .failed(let partial, let error, _) = replies[1] else {
+            Issue.record("the regenerated reply should have failed: \(replies)")
+            return
+        }
+        #expect(partial == "partial")
+        #expect(error == .guardrailViolation)
+        #expect(replies.last == .complete(MessageContent(text: "again")))
+    }
+
     /// D21 constraint 3: the *requested* descriptor is the driver's, and the
     /// store copies it rather than inventing one (§7.8 — nothing in the
     /// framework exposes model identity).
@@ -569,9 +602,9 @@ struct StoreGenerationTests {
     func modelDescriptorFlowsFromTheDriver() async throws {
         let fixture = try StoreUnderTest()
         let convo = try await fixture.store.createConversation()
-        let claude = ModelDescriptor(provider: "anthropic", model: "claude-opus-5")
+        let claude = ModelDescriptor(provider: "anthropic", name: "claude-opus-5")
 
-        _ = try await fixture.store.send("hi", in: convo.id, using: ScriptedDriver(saying: "hello", model: claude))
+        _ = try await fixture.store.send("hi", in: convo.id, using: ScriptedDriver(saying: "hello", descriptor: claude))
 
         #expect(try await fixture.store.conversation(convo.id).messages[firstAssistant]?.model == claude)
     }

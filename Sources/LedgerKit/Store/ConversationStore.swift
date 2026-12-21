@@ -595,6 +595,10 @@ public actor ConversationStore {
     /// guardrail), which land as `.failed(partial: "", …)`; an empty failed
     /// bubble showing *how to recover* is the feature.
     ///
+    /// The result is discardable because it is a copy: the same terminal is
+    /// durable in the log before this returns, so a caller that renders from
+    /// ``ConversationProjection`` loses nothing by ignoring it.
+    ///
     /// - Throws: ``LedgerError/unknownConversation(_:)``,
     ///   ``LedgerError/generationInFlight(_:)``,
     ///   ``LedgerError/persistenceFailure(description:)`` — which alone may land
@@ -602,6 +606,7 @@ public actor ConversationStore {
     ///   `.interrupted` (rev 8) — or `CancellationError` if the task is cancelled
     ///   before the append lands (§7.2 — after it, cancellation *returns*
     ///   `.cancelled`).
+    @discardableResult
     public func send(
         _ text: String,
         in conversation: ConversationID,
@@ -643,6 +648,10 @@ public actor ConversationStore {
     /// before the append in every case but a persistence failure; every
     /// *generation* failure after it is the returned `Outcome`.
     ///
+    /// The result is discardable because it is a copy: the same terminal is
+    /// durable in the log before this returns, so a caller that renders from
+    /// ``ConversationProjection`` loses nothing by ignoring it.
+    ///
     /// - Throws: ``LedgerError/unknownConversation(_:)``,
     ///   ``LedgerError/unknownMessage(_:)``,
     ///   ``LedgerError/ineligibleTarget(message:expected:found:)`` for an
@@ -650,6 +659,7 @@ public actor ConversationStore {
     ///   I7 — not something v0.1 backs into),
     ///   ``LedgerError/generationInFlight(_:)``, a persistence failure, or
     ///   `CancellationError` before the append.
+    @discardableResult
     public func respond(
         to message: MessageID,
         in conversation: ConversationID,
@@ -679,6 +689,7 @@ public actor ConversationStore {
     /// - Throws: as ``respond(to:in:using:)``, except that
     ///   ``LedgerError/ineligibleTarget(message:expected:found:)`` names the
     ///   opposite expectation — a user target has no generation to redo.
+    @discardableResult
     public func regenerate(
         _ message: MessageID,
         in conversation: ConversationID,
@@ -1036,7 +1047,7 @@ public actor ConversationStore {
             // invented here (§7.8, D21 constraint 3): nothing reachable through
             // `any LanguageModel` exposes model identity, so the app supplies it
             // at driver init and the store copies it.
-            .generationStarted(generation: generation, message: assistant, parent: parent, model: driver.model),
+            .generationStarted(generation: generation, message: assistant, parent: parent, model: driver.descriptor),
             in: conversation
         ))
         if movingPath {

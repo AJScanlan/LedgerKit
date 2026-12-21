@@ -29,7 +29,7 @@ enum Fix {
     static let genC = GenerationAttemptID(uuid(0x32))
     static let genGhost = GenerationAttemptID(uuid(0x3F))
 
-    static let model = ModelDescriptor(provider: "apple", model: "on-device", version: "27.0")
+    static let model = ModelDescriptor(provider: "apple", name: "on-device", version: "27.0")
     static let stopInfo = StopInfo(
         stopReason: "endTurn",
         usage: TokenUsage(inputTokens: 12, outputTokens: 8),

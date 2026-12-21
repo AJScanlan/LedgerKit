@@ -66,7 +66,7 @@ struct GenerationDriverTests {
     }
 
     private var descriptor: ModelDescriptor {
-        ModelDescriptor(provider: "understudy", model: "scripted")
+        ModelDescriptor(provider: "understudy", name: "scripted")
     }
 
     @available(macOS 27.0, iOS 27.0, visionOS 27.0, watchOS 27.0, *)
@@ -122,7 +122,7 @@ struct GenerationDriverTests {
     @Test("the requested descriptor is the one supplied at init")
     func descriptorIsAppSupplied() async {
         guard #available(macOS 27.0, iOS 27.0, visionOS 27.0, watchOS 27.0, *) else { return }
-        #expect(driver("hello").model == descriptor)
+        #expect(driver("hello").descriptor == descriptor)
     }
 
     /// **The two spellings of the on-device model must stay one spelling**
@@ -143,13 +143,13 @@ struct GenerationDriverTests {
         guard #available(macOS 27.0, iOS 27.0, visionOS 27.0, watchOS 27.0, *) else { return }
 
         let defaulted = GenerationDriver(model: SystemLanguageModel.default)
-        #expect(defaulted.model == .appleSystem)
+        #expect(defaulted.descriptor == .appleSystem)
 
         // And the constant says what §7.8 says it says. Spelled out rather than
         // compared to another constant, so this fails if the *value* drifts and
         // not merely if the two drift apart.
         #expect(ModelDescriptor.appleSystem.provider == "apple")
-        #expect(ModelDescriptor.appleSystem.model == "system")
+        #expect(ModelDescriptor.appleSystem.name == "system")
         #expect(ModelDescriptor.appleSystem.version == nil, "which build answered is unknown; a guess would be a fabrication")
     }
 

@@ -42,7 +42,7 @@ public actor GenerationDriver: GenerationDriving {
     /// `nonisolated let` because it is fixed at init and the store reads it
     /// synchronously — a descriptor that could change between the store reading
     /// it and the generation running would put a lie in the ledger.
-    public nonisolated let model: ModelDescriptor
+    public nonisolated let descriptor: ModelDescriptor
 
     private let language: any LanguageModel
     private let tools: [any Tool]
@@ -84,7 +84,7 @@ public actor GenerationDriver: GenerationDriving {
         toolRecording: ToolRecordingPolicy = .metadataOnly
     ) {
         self.language = model
-        self.model = descriptor
+        self.descriptor = descriptor
         self.tools = tools
         self.toolRecording = toolRecording
         self.now = { Date() }
@@ -126,7 +126,7 @@ public actor GenerationDriver: GenerationDriving {
         now: @escaping @Sendable () -> Date
     ) {
         self.language = model
-        self.model = descriptor
+        self.descriptor = descriptor
         self.tools = tools
         self.toolRecording = toolRecording
         self.now = now

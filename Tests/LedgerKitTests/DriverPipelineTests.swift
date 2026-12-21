@@ -37,7 +37,7 @@ struct DriverPipelineTests {
     /// The opposite extreme: every delta the driver emits becomes a row.
     private static let everyDelta: DeltaFlushPolicy = .flushing(every: .zero, orAfterCharacters: 1)
 
-    private var descriptor: ModelDescriptor { ModelDescriptor(provider: "understudy", model: "scripted") }
+    private var descriptor: ModelDescriptor { ModelDescriptor(provider: "understudy", name: "scripted") }
 
     @available(macOS 27.0, iOS 27.0, visionOS 27.0, watchOS 27.0, *)
     private func driver(_ script: Script) -> GenerationDriver {
