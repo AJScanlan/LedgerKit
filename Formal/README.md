@@ -171,6 +171,9 @@ Requires a JDK and `tla2tools.jar` (from
 [github.com/tlaplus/tlaplus](https://github.com/tlaplus/tlaplus/releases)); the
 commands below assume `~/.tla/tla2tools.jar`.
 
+Bare `java` on macOS is a stub that errors. With a Homebrew JDK, run
+`export PATH="/opt/homebrew/bin:$PATH"` first.
+
 Translate PlusCal → TLA+ after **any** edit to the `--algorithm` block. TLC runs
 the translation, not your PlusCal, so skipping this silently checks the previous
 version:
