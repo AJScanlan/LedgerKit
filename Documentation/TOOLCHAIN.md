@@ -8,6 +8,8 @@ the DocC catalogues, or drive the simulator with XcodeBuildMCP.
 - LedgerKit compiles against the macOS 27 SDK with Swift 6 language mode and strict
   concurrency. The verified SDK build is the string in `sdkBuildIsPinned`
   (`AppleErrorSurfaceTests.swift`). That test is the authority, not this file.
+- **The test target needs Xcode 27.2 or later**, because `DataEntryModel.swift` uses
+  `Transcript.DataEntry`. The library itself still builds with Xcode 27.0.
 - **Use `xcrun swift`, not a bare `swift`.** On the development machine a swiftly toolchain
   (Swift 6.0.3) comes first on `PATH`, and it cannot read this package's
   `swift-tools-version: 6.3` (checked 2026-12-22).

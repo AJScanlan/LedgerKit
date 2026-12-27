@@ -25,8 +25,11 @@ best_key="0"
 for candidate in "${XCODE_SEARCH_DIR:-/Applications}"/Xcode*.app; do
   developer="$candidate/Contents/Developer"
   [ -d "$developer" ] || continue
-  version=$(DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0)
-  build=$(DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-build-version 2>/dev/null || echo none)
+  if ! version=$(DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-version 2>/dev/null) ||
+    ! build=$(DEVELOPER_DIR="$developer" xcrun --sdk macosx --show-sdk-build-version 2>/dev/null); then
+    echo "  $candidate → skipped, it can't report a macOS SDK" >&2
+    continue
+  fi
   echo "  $candidate → macOS SDK $version build $build" >&2
   key="$version $build"
   if [ "$key" != "$best_key" ] && [ "$(printf '%s\n%s\n' "$best_key" "$key" | sort -V | tail -1)" = "$key" ]; then
