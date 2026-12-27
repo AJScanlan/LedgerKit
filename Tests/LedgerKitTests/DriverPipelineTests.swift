@@ -274,6 +274,47 @@ struct DriverPipelineTests {
         #expect(problems.isEmpty, "\(problems)")
     }
 
+    // MARK: - Data entries, which the ledger ignores (N11, rev 13)
+
+    /// A `data` entry leaves no trace in the ledger: no tool record, no event,
+    /// and no change to the text around it.
+    ///
+    /// Records payloads in full, because that is the policy under which an entry
+    /// mistaken for a tool result would do the most damage. AJScanlan/LedgerKit#8
+    /// says when to revisit ignoring these.
+    @Test("a data entry is ignored, and the text around it survives", .enabled(if: dataEntriesAvailable))
+    func dataEntriesAreIgnored() async throws {
+        guard #available(macOS 27.2, iOS 27.2, visionOS 27.2, watchOS 27.2, *) else { return }
+
+        // Without this, a framework that dropped the entry before the driver saw
+        // it would let everything below pass.
+        let session = LanguageModelSession(model: DataEntryModel())
+        _ = try await session.respond(to: "go")
+        let produced = session.transcript.compactMap { entry -> Data? in
+            guard case .data(let data) = entry else { return nil }
+            return data.content
+        }
+        #expect(produced == [DataEntryModel.payload], "the session never held the data entry")
+
+        let fixture = try StoreUnderTest(deltaFlush: Self.oneRow)
+        let convo = try await fixture.store.createConversation()
+        let driver = GenerationDriver(model: DataEntryModel(), descriptor: descriptor, toolRecording: .full)
+
+        _ = try await fixture.store.send("go", in: convo.id, using: driver)
+
+        let message = try #require(try await fixture.store.conversation(convo.id).activeMessages.last)
+        #expect(message.state == .complete(MessageContent(text: DataEntryModel.halves.joined())))
+        #expect(message.toolRecords.isEmpty)
+
+        var expected = Log.opened()
+        expected.append(.userMessageAppended(message: firstUser, content: "go", parent: nil))
+        expected.append(.generationStarted(
+            generation: Fix.genA, message: firstAssistant, parent: firstUser, model: descriptor
+        ))
+        expected.append(.deltaAppended(generation: Fix.genA, text: DataEntryModel.halves.joined()))
+        #expect(fixture.written.dropLast() == expected.records)
+    }
+
     // MARK: - The projection, over a real stream (M7 Phase 3)
 
     /// **The pipeline with the read side on the end of it** — one layer above M6's

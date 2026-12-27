@@ -169,6 +169,11 @@ struct RecoveryTests {
             )
         }
         await paused.waitForArrival()
+        // The latch says the *driver* parked. The store writes the delta on its own
+        // task, so reopening before that lands would recover an empty partial.
+        try await spin(until: {
+            fixture.written.contains { if case .deltaAppended = $0.payload { true } else { false } }
+        })
 
         // **Continue the identifier stream**, because this store is about to write.
         // Restarting it re-mints the identifiers the first store used, and the

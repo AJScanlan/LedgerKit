@@ -49,32 +49,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select an Xcode with the 27 SDK
+      - name: Select the newest Xcode with a 27 SDK
         run: |
           set -euo pipefail
-          # **Selected by SDK version, not by the framework's presence.** An
-          # earlier draft looked for FoundationModels' interface and matched
-          # Xcode 26 as well — the framework shipped in the 26 SDK; what M6 needs
-          # is the 27 *API* inside it. Caught by running the loop before
-          # committing it, which is the only reason this comment is not a bug.
-          best=""; best_version=0
-          for candidate in /Applications/Xcode*.app; do
-            developer="$candidate/Contents/Developer"
-            [ -d "$developer" ] || continue
-            version=$(DEVELOPER_DIR="$developer" xcrun --show-sdk-version --sdk macosx 2>/dev/null || echo 0)
-            major=${version%%.*}
-            echo "  $candidate → macOS SDK ${version:-none}"
-            if [ "${major:-0}" -gt "$best_version" ]; then best_version=$major; best=$developer; fi
-          done
-          if [ "$best_version" -lt 27 ]; then
-            echo "::error::No installed Xcode ships the macOS 27 SDK (best found: $best_version)."
-            echo "LedgerKit compiles against it — Session/ references 27 API behind"
-            echo "#available. Install Xcode 27, or point the CI_RUNNER repository"
-            echo "variable at a self-hosted runner that has it."
-            exit 1
-          fi
-          echo "Using $best"
-          sudo xcode-select -s "$best"
+          developer=$(.github/scripts/select-xcode.sh)
+          sudo xcode-select -s "$developer"
 
       - name: Record the toolchain
         # Printed, not asserted: `AppleErrorSurfaceTests` owns the assertion and
@@ -101,22 +80,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select an Xcode with the 27 SDK
+      - name: Select the newest Xcode with a 27 SDK
         run: |
           set -euo pipefail
-          best=""; best_version=0
-          for candidate in /Applications/Xcode*.app; do
-            developer="$candidate/Contents/Developer"
-            [ -d "$developer" ] || continue
-            version=$(DEVELOPER_DIR="$developer" xcrun --show-sdk-version --sdk macosx 2>/dev/null || echo 0)
-            major=${version%%.*}
-            if [ "${major:-0}" -gt "$best_version" ]; then best_version=$major; best=$developer; fi
-          done
-          if [ "$best_version" -lt 27 ]; then
-            echo "::error::No installed Xcode ships the macOS 27 SDK (best found: $best_version)."
-            exit 1
-          fi
-          sudo xcode-select -s "$best"
+          developer=$(.github/scripts/select-xcode.sh)
+          sudo xcode-select -s "$developer"
 
       - name: Run the whole suite on iOS 27
         # **Fails rather than skips when the runtime is missing**, deliberately.
