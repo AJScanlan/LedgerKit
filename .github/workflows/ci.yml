@@ -99,6 +99,12 @@ jobs:
         # given two destinations xcodebuild stops printing test names, and the
         # log no longer shows what was skipped.
         #
+        # **One test at a time.** By default some 450 tests start together, and
+        # each `.timeLimit` counts the time its test spends waiting for a core. On
+        # a slow runner that fails dozens of unrelated tests at once (2 November
+        # and 27 December 2026). Serially, a limit measures only its own test. The
+        # host job still runs the suite in parallel.
+        #
         # The deployment target stays 26 here, so one test target serves both
         # tiers; what changes is that `#available(iOS 27)` now succeeds.
         run: |
@@ -109,5 +115,6 @@ jobs:
             -destination "platform=iOS Simulator,id=${simulators%%$'\n'*}"
           for id in $simulators; do
             xcodebuild test-without-building "${suite[@]}" \
+              -parallel-testing-enabled NO \
               -destination "platform=iOS Simulator,id=$id"
           done

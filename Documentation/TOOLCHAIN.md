@@ -91,6 +91,9 @@ workflow's comments explain each step.
 - **`.github/scripts/select-simulators.sh` picks the two simulators** and fails if the newest
   is older than its `newest_floor`. When you gate a test on a later 27.x, raise that floor, or
   the test can skip in CI while the job stays green.
+- **The simulator job runs one test at a time.** Dozens of unrelated `Time limit was exceeded`
+  issues in one run mean a starved runner, not a bug: in parallel, each limit also counts the
+  time a test waits for a core. Don't raise the limits.
 - **D72's other two parts are still open:** an app-build step, and `LEDGERKIT_DEVICE=1` on a
   self-hosted runner.
 - **GitHub disables a scheduled workflow in a public repo after 60 days without activity**, and
