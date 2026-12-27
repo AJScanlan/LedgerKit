@@ -73,9 +73,10 @@ Two limits:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the host suite and the iOS 27 simulator suite, on push, on
-pull requests and weekly. The schedule is the point: the tripwires only help if something
-runs them when nothing in this repo changed. The workflow's comments explain each step.
+`.github/workflows/ci.yml` runs the host suite, and the simulator suite on iOS 27.0 and
+the newest iOS 27 installed, on push, on pull requests and weekly. The schedule is the point:
+the tripwires only help if something runs them when nothing in this repo changed. The
+workflow's comments explain each step.
 
 - Both jobs **fail rather than skip** when the toolchain or the iOS 27 runtime is missing. A
   green run must mean that the suite ran.
@@ -87,6 +88,9 @@ runs them when nothing in this repo changed. The workflow's comments explain eac
   It must stay newest and never become a pin, because a new SDK on the runner is what makes
   `sdkBuildIsPinned` fail. An earlier loop compared only the major version, chose 27.0 over
   27.3, and passed against a stale pin (M9-PLAN D72). The script is safe to run locally.
+- **`.github/scripts/select-simulators.sh` picks the two simulators** and fails if the newest
+  is older than its `newest_floor`. When you gate a test on a later 27.x, raise that floor, or
+  the test can skip in CI while the job stays green.
 - **D72's other two parts are still open:** an app-build step, and `LEDGERKIT_DEVICE=1` on a
   self-hosted runner.
 - **GitHub disables a scheduled workflow in a public repo after 60 days without activity**, and

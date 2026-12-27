@@ -86,27 +86,28 @@ jobs:
           developer=$(.github/scripts/select-xcode.sh)
           sudo xcode-select -s "$developer"
 
-      - name: Run the whole suite on iOS 27
-        # **Fails rather than skips when the runtime is missing**, deliberately.
+      - name: Run the whole suite on the oldest and newest iOS 27
+        # **Fails rather than skips when a runtime is missing**, deliberately.
         # "Tier 2 was unavailable so we passed" is the dormancy D36 exists to
         # prevent, and on a dashboard it is indistinguishable from a green run.
+        # `select-simulators.sh` holds the rule, including the lowest version
+        # that counts as newest.
+        #
+        # Two systems because some tests are gated above 27.0:
+        # `dataEntriesAreIgnored` needs 27.2, and this is the only job that runs
+        # it. One build serves both. Each gets its own test command, because
+        # given two destinations xcodebuild stops printing test names, and the
+        # log no longer shows what was skipped.
         #
         # The deployment target stays 26 here, so one test target serves both
         # tiers; what changes is that `#available(iOS 27)` now succeeds.
         run: |
           set -euo pipefail
-          if ! xcrun simctl list runtimes | grep -q "iOS 27"; then
-            echo "::error::No iOS 27 simulator runtime installed."
-            echo "The 27-gated suites cannot execute without it, and skipping them"
-            echo "would report green for tests that never ran (M6-PLAN D36)."
-            xcrun simctl list runtimes
-            exit 1
-          fi
-          device=$(xcrun simctl list devices available "iOS 27" \
-            | grep -oE "^ +[A-Za-z0-9 ]+\(" | head -1 | sed 's/($//' | xargs)
-          device=${device:-iPhone 17 Pro}
-          echo "Using simulator: $device"
-          xcodebuild test \
-            -workspace LedgerKit.xcworkspace \
-            -scheme LedgerKit \
-            -destination "platform=iOS Simulator,name=$device,OS=27.0"
+          simulators=$(.github/scripts/select-simulators.sh)
+          suite=(-workspace LedgerKit.xcworkspace -scheme LedgerKit)
+          xcodebuild build-for-testing "${suite[@]}" \
+            -destination "platform=iOS Simulator,id=${simulators%%$'\n'*}"
+          for id in $simulators; do
+            xcodebuild test-without-building "${suite[@]}" \
+              -destination "platform=iOS Simulator,id=$id"
+          done
