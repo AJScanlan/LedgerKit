@@ -113,6 +113,21 @@ final class SQLitePersistenceStore: PersistenceStore {
                 ) STRICT
                 """)
         }
+        // TODO(human): register the migration that lets these tables hold sealed
+        // values (SPEC §9.1, "Physical shape"). `StoreMigrationTests` is red until
+        // it exists. The contract:
+        //
+        // - Never edit "v1-ledger": 0.1.0 stores have already run it.
+        // - All three tables gain nullable `key_id TEXT` and `seal_version INTEGER`.
+        // - `events.payload` and `conversations.title` become `ANY`, still `STRICT`.
+        //   SQLite cannot change a column's type in place, so create a new table,
+        //   copy the rows, drop the old one and rename.
+        // - Copy `payload` exactly as it is, never through JSON (ADR-001: bytes are
+        //   the truth). `snapshots` may be dropped and recreated instead.
+        // - CHECK, on every table: `key_id` and `seal_version` are both set or both
+        //   NULL. On `events` and `conversations` too: text without a key, a blob
+        //   with one. An untitled conversation has a NULL title and no key.
+        // - Dropping a table drops its indexes.
         return migrator
     }
 
@@ -314,7 +329,13 @@ final class SQLitePersistenceStore: PersistenceStore {
             // the only evidence that a partial restore happened.
             let decoder = WireJSON.decoder()
             return rows.map { row in
-                let payload: String = row["payload"]
+                // The type is checked, not assumed: asking GRDB for a `String` traps
+                // on a number and silently converts a UTF-8 blob. Any payload that
+                // is not text has no identity to recover (§6.6 row 1).
+                let value: DatabaseValue = row["payload"]
+                guard case .string(let payload) = value.storage else {
+                    return .undecodable(sequence: row["sequence"], eventID: nil, failure: .envelope)
+                }
                 return Self.load(
                     sequence: row["sequence"],
                     json: Data(payload.utf8),
