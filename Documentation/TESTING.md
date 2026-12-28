@@ -85,6 +85,8 @@ instead of rebuilding each log from genesis.
 | `InvariantCheckTests.swift` | Tests *the predicates*. Don't delete it: a vacuous predicate would silently gut the fuzz suite |
 | `ProjectionChecks.swift` | P2's predicate, plus `LiveOverlay`, `identityOverlay` and `referenceOverlay`. See below |
 | `StoreFixtures.swift` | The store harness. See below |
+| `RawDatabase.swift` | A direct SQLite connection, for tests that must inspect or damage a store file without going through LedgerKit |
+| `Stores/`, `PlaintextStoreFixture.swift` | Database files written by past releases, and what they hold. Never regenerate one: see its [README](../Tests/LedgerKitTests/Stores/README.md) |
 | `ProjectionTests.swift` | `waitForLastMessage(of:toReach:)`, the right way to wait on a projection |
 
 **Adding a payload kind or a field key** means editing `Registry/tags.json` and ADR-001's
