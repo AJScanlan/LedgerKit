@@ -8,6 +8,8 @@ the DocC catalogues, or drive the simulator with XcodeBuildMCP.
 - LedgerKit compiles against the macOS 27 SDK with Swift 6 language mode and strict
   concurrency. The verified SDK build is the string in `sdkBuildIsPinned`
   (`AppleErrorSurfaceTests.swift`). That test is the authority, not this file.
+- **The test target needs Xcode 27.2 or later**, because `DataEntryModel.swift` uses
+  `Transcript.DataEntry`. The library itself still builds with Xcode 27.0.
 - **Use `xcrun swift`, not a bare `swift`.** On the development machine a swiftly toolchain
   (Swift 6.0.3) comes first on `PATH`, and it cannot read this package's
   `swift-tools-version: 6.3` (checked 2026-12-22).
@@ -34,7 +36,7 @@ Don't guess the Foundation Models API from WWDC coverage. The authoritative copy
 - **Resolve it through `xcrun`, never by pasting a versioned Xcode path.** A pasted path
   can read a stale beta installed beside the current one.
 - `/Applications/Xcode.app` on the development machine is a **dangling symlink**. It is harmless:
-  `xcrun` ignores it, and CI's selection loop skips it with `[ -d "$developer" ]`.
+  `xcrun` ignores it, and CI's selection script skips it with `[ -d "$developer" ]`.
 - **Read the tabulated answers first:** [M4-PLAN.md](./M4-PLAN.md) §2 and
   [M6-PLAN.md](./M6-PLAN.md) §2a.
 - **Re-read a citation before anything depends on it.** One row of M4-PLAN §2 was wrong. It
@@ -71,9 +73,10 @@ Two limits:
 
 ## CI
 
-`.github/workflows/ci.yml` runs the host suite and the iOS 27 simulator suite, on push, on
-pull requests and weekly. The schedule is the point: the tripwires only help if something
-runs them when nothing in this repo changed. The workflow's comments explain each step.
+`.github/workflows/ci.yml` runs the host suite, and the simulator suite on iOS 27.0 and
+the newest iOS 27 installed, on push, on pull requests and weekly. The schedule is the point:
+the tripwires only help if something runs them when nothing in this repo changed. The
+workflow's comments explain each step.
 
 - Both jobs **fail rather than skip** when the toolchain or the iOS 27 runtime is missing. A
   green run must mean that the suite ran.
@@ -81,12 +84,22 @@ runs them when nothing in this repo changed. The workflow's comments explain eac
   self-hosted label.
 - **Select Xcode by SDK version, never by whether FoundationModels exists.** The framework
   shipped in the 26 SDK, so that test matches Xcode 26 and builds against the wrong API.
-- **Open defect (M9-PLAN D72, accepted, not implemented).** The selection loop compares the
-  SDK *major* with a strict `-gt`. Two Xcodes with the same major tie, the first glob match
-  (the older) wins, and `sdkBuildIsPinned` then passes against a stale pin. That is a green
-  run that verified nothing. The fix is to compare the full SDK build string. One installed
-  Xcode cannot reproduce the tie, so test the fix on CI. D72 also adds an app-build step and
-  `LEDGERKIT_DEVICE=1` when `CI_RUNNER` is set.
+- **`.github/scripts/select-xcode.sh` picks the newest Xcode**, by SDK version and then build.
+  It must stay newest and never become a pin, because a new SDK on the runner is what makes
+  `sdkBuildIsPinned` fail. An earlier loop compared only the major version, chose 27.0 over
+  27.3, and passed against a stale pin (M9-PLAN D72). The script is safe to run locally.
+- **`.github/scripts/select-simulators.sh` picks the two simulators** and fails if the newest
+  is older than its `newest_floor`. When you gate a test on a later 27.x, raise that floor, or
+  the test can skip in CI while the job stays green.
+- **The simulator job runs one test at a time.** Dozens of unrelated `Time limit was exceeded`
+  issues in one run mean a starved runner, not a bug: in parallel, each limit also counts the
+  time a test waits for a core. Don't raise the limits.
+- **D72's other two parts are still open:** an app-build step, and `LEDGERKIT_DEVICE=1` on a
+  self-hosted runner.
+- **GitHub disables a scheduled workflow in a public repo after 60 days without activity**, and
+  a disabled workflow doesn't run on pull requests either. It happened in December 2026, and
+  six pull requests merged unchecked. If a pull request shows no checks, run
+  `gh workflow list --all`, then `gh workflow enable ci.yml`.
 - **CI does not set `LEDGERKIT_DEVICE`, `LEDGERKIT_PCC` or `LEDGERKIT_DEEP`.** Of M6's four
   residues, only `concurrentRequests` is re-asked there, because its check belongs to the
   session and not to a model. The other three are a manual step in each SDK pass.

@@ -170,9 +170,13 @@ struct PinnedDeclaration: Equatable {
 /// what withdrew §7.3's prefix guarantee at rev 7. A new action is the same class
 /// of event, so it should not arrive quietly.
 let consumedSurface: [PinnedDeclaration] = [
+    // **`data` arrived in the 27.2 SDK, and LedgerKit ignores it by decision**
+    // (signed off 2026-12-27; SPEC N11 and §7.1, rev 13). It carries a custom type
+    // a model opts into. `DriverPipelineTests.dataEntriesAreIgnored` holds the
+    // behaviour, and AJScanlan/LedgerKit#8 says when to revisit it.
     .init(
         type: "Transcript.Entry",
-        members: ["instructions", "prompt", "toolCalls", "toolOutput", "response", "reasoning"]
+        members: ["instructions", "prompt", "toolCalls", "toolOutput", "response", "reasoning", "data"]
     ),
     // ⚠️ **`custom` was here until Xcode 27 Beta 5, and its removal is a §7
     // decision, not a manifest edit** (signed off 2026-08-16; rev 11 item 3.1).
@@ -483,7 +487,18 @@ struct AppleErrorSurfaceTests {
     /// so no structured segment is read). Whether either landed at GA or earlier
     /// in the beta cycle **cannot be determined locally**, for the reason above.
     ///
-    /// ⚠️ **One thing this test cannot see, learned the same day:** it pins the
+    /// **Moved 2026-12-27: `26A425` → `26C57` (Xcode 27.3, `27C47`; host still
+    /// macOS 27.0 `26A428`).** `consumedSurface` caught one change: the 27.2 SDK
+    /// added `Transcript.Entry.data`, which LedgerKit ignores (N11, rev 13).
+    /// `appleErrorSurface` matched unmodified. Xcode 27.0 was still installed, so
+    /// for once the two interfaces could be compared directly, and 27.3 removes
+    /// nothing. The three device residues held on this host.
+    ///
+    /// This move came late. GitHub had disabled the scheduled CI run for
+    /// inactivity, and the last runs before that selected Xcode 27.0 on an image
+    /// that had newer ones, so nothing reported it.
+    ///
+    /// ⚠️ **One thing this test cannot see, learned on 2026-09-20:** it pins the
     /// *SDK*, and the SDK can be ahead of the **OS**. Beta 5's SDK declared a
     /// `Transcript.Response.init` the Beta 4-era runtime did not export, which
     /// crashes the test process in dyld rather than failing anything here. If a
@@ -491,7 +506,7 @@ struct AppleErrorSurfaceTests {
     /// `sw_vers` against the SDK build before suspecting this repo.
     @Test("the SDK this manifest was verified against is the SDK installed")
     func sdkBuildIsPinned() throws {
-        let verified = "26A425"
+        let verified = "26C57"
         let installed = try #require(sdkBuildVersion)
 
         #expect(
