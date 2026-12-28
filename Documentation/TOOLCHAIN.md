@@ -80,8 +80,16 @@ workflow's comments explain each step.
 
 - Both jobs **fail rather than skip** when the toolchain or the iOS 27 runtime is missing. A
   green run must mean that the suite ran.
-- Hosted runners may not carry an Xcode beta. Set the `CI_RUNNER` repository variable to a
-  self-hosted label.
+- **Trusted jobs run on the runner that the `CI_RUNNER` repository variable names**, and all
+  others on GitHub's hosted `xcode-27`. Trusted means that AJScanlan triggered the job from this
+  repo's own branches. Set the variable to `ledgerkit-mac` for the self-hosted Mac, or to
+  `xcode-27` for hosted runners. The Mac is a stopgap: hosted jobs kept failing with "The job was
+  not acquired by Runner of type hosted", which means that no test ran.
+- **The self-hosted Mac is shared with Whisper**, whose repo holds its setup steps
+  ([CONTRIBUTING.md](https://github.com/AJScanlan/whisper/blob/main/CONTRIBUTING.md#set-up-the-ci-runner))
+  and the check that refuses untrusted jobs. This repo is public, so never approve a fork's
+  workflow run without reading its diff. A job there waits while the Mac is asleep or signed out,
+  and GitHub drops it after 24 hours.
 - **Select Xcode by SDK version, never by whether FoundationModels exists.** The framework
   shipped in the 26 SDK, so that test matches Xcode 26 and builds against the wrong API.
 - **`.github/scripts/select-xcode.sh` picks the newest Xcode**, by SDK version and then build.

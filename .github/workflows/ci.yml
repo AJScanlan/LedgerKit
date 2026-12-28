@@ -20,10 +20,15 @@ name: CI
 # **fails loudly** with the reason — never skips. A green run must mean the suite
 # ran, which is the same honesty rule `.enabled(if:)` buys the gated tests.
 #
-# If hosted runners cannot supply the toolchain, set the repository variable
-# `CI_RUNNER` to a self-hosted label. The dev machine has the toolchain by
-# definition, and a weekly scheduled run there is worth more than a permanently
-# red hosted job nobody reads.
+# **Where the jobs run.** The repository variable `CI_RUNNER` names the runner
+# for trusted jobs: those AJScanlan triggers from this repo's own branches,
+# the weekly run included. It is `ledgerkit-mac`, a self-hosted Mac, while
+# GitHub's hosted `xcode-27` runners often go unassigned. Everything else, such
+# as a fork's pull request, runs on `xcode-27`. To go back to hosted runners,
+# set the variable to `xcode-27`.
+#
+# ⚠️ That is routing, not protection: a pull request can change this file. The
+# Mac refuses untrusted jobs itself (`Documentation/TOOLCHAIN.md`, CI).
 
 on:
   push:
@@ -33,6 +38,9 @@ on:
     # Mondays, 09:00 UTC. Beta drops land on Apple's calendar, not ours.
     - cron: "0 9 * * 1"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -45,15 +53,20 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────────
   host:
     name: Host suites (macOS)
-    runs-on: ${{ vars.CI_RUNNER || 'macos-latest' }}
+    runs-on: ${{ github.actor == 'AJScanlan' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'xcode-27' }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select the newest Xcode with a 27 SDK
+        # `DEVELOPER_DIR` rather than `xcode-select`, which needs an admin and
+        # would change Xcode for everyone on a self-hosted Mac.
         run: |
           set -euo pipefail
           developer=$(.github/scripts/select-xcode.sh)
-          sudo xcode-select -s "$developer"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
 
       - name: Record the toolchain
         # Printed, not asserted: `AppleErrorSurfaceTests` owns the assertion and
@@ -66,7 +79,8 @@ jobs:
       # now a single package vending both products, so `swift test` runs
       # `LedgerKitTests` and `UnderstudyTests` together — 438 + 23.
       - name: Both suites
-        run: swift test
+        # `caffeinate` keeps an idle self-hosted Mac awake until the tests end.
+        run: caffeinate -i xcrun swift test
 
   # ──────────────────────────────────────────────────────────────────────────
   # Tier 2: the same suite on an iOS 27 runtime, where the `.enabled(if:)` tests
@@ -76,15 +90,20 @@ jobs:
   # ──────────────────────────────────────────────────────────────────────────
   simulator:
     name: Gated suites (iOS 27 simulator)
-    runs-on: ${{ vars.CI_RUNNER || 'macos-latest' }}
+    runs-on: ${{ github.actor == 'AJScanlan' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER || 'xcode-27' }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select the newest Xcode with a 27 SDK
+        # `DEVELOPER_DIR` rather than `xcode-select`, which needs an admin and
+        # would change Xcode for everyone on a self-hosted Mac.
         run: |
           set -euo pipefail
           developer=$(.github/scripts/select-xcode.sh)
-          sudo xcode-select -s "$developer"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
 
       - name: Run the whole suite on the oldest and newest iOS 27
         # **Fails rather than skips when a runtime is missing**, deliberately.
@@ -109,8 +128,12 @@ jobs:
         # tiers; what changes is that `#available(iOS 27)` now succeeds.
         run: |
           set -euo pipefail
+          caffeinate -i -w $$ &
           simulators=$(.github/scripts/select-simulators.sh)
-          suite=(-workspace LedgerKit.xcworkspace -scheme LedgerKit)
+          # The runner empties its temporary folder between jobs, so a
+          # self-hosted Mac never tests an earlier job's build.
+          suite=(-workspace LedgerKit.xcworkspace -scheme LedgerKit
+            -derivedDataPath "$RUNNER_TEMP/DerivedData")
           xcodebuild build-for-testing "${suite[@]}" \
             -destination "platform=iOS Simulator,id=${simulators%%$'\n'*}"
           for id in $simulators; do
