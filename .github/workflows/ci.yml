@@ -28,7 +28,8 @@ name: CI
 # set the variable to `xcode-27`.
 #
 # ⚠️ That is routing, not protection: a pull request can change this file. The
-# Mac refuses untrusted jobs itself (`Documentation/TOOLCHAIN.md`, CI).
+# Mac refuses untrusted jobs itself, with `.github/scripts/check-runner-job.sh`
+# (`Documentation/CI-RUNNER.md`).
 
 on:
   push:
@@ -47,6 +48,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ──────────────────────────────────────────────────────────────────────────
+  # The check that keeps untrusted jobs off the self-hosted Mac. Always hosted,
+  # and on Linux, so it needs neither the Mac nor a scarce macOS runner.
+  # ──────────────────────────────────────────────────────────────────────────
+  runner-check:
+    name: Runner job check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test the job check
+        run: .github/scripts/test-check-runner-job.sh
+
   # ──────────────────────────────────────────────────────────────────────────
   # Tier 1: both packages on the host. Fast, and where everything but the
   # 27-gated suites lives.
