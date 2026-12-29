@@ -50,8 +50,16 @@ public struct PersistenceConfiguration: Sendable {
 
     let backend: Backend
 
-    private init(_ backend: Backend) {
+    /// The app's keys, if the store is to be sealed (SPEC §9.1). `nil` means
+    /// plaintext.
+    ///
+    /// ⚠️ **Nothing reads this yet.** Until the sealing slice lands, a store opened
+    /// with keys still writes plaintext.
+    let keys: (any ConversationKeyProvider)?
+
+    private init(_ backend: Backend, keys: (any ConversationKeyProvider)? = nil) {
         self.backend = backend
+        self.keys = keys
     }
 
     /// A single SQLite database file — the production shape (§9).
@@ -63,10 +71,21 @@ public struct PersistenceConfiguration: Sendable {
         Self(.sqlite(url: url))
     }
 
+    /// A single SQLite database file whose content is sealed under the app's keys
+    /// (SPEC §9.1).
+    public static func sqlite(at url: URL, keys: some ConversationKeyProvider) -> Self {
+        Self(.sqlite(url: url), keys: keys)
+    }
+
     /// Ephemeral, for tests and previews — the persistence counterpart of
     /// `ScriptedLanguageModel` (tenet 5). An in-memory `DatabaseQueue` below the
     /// seam, where the file-backed shape gets a `DatabasePool`.
     public static let inMemory = Self(.inMemory)
+
+    /// ``inMemory``, sealed under the app's keys (SPEC §9.1).
+    public static func inMemory(keys: some ConversationKeyProvider) -> Self {
+        Self(.inMemory, keys: keys)
+    }
 }
 
 /// One row of the `conversations` index projection (SPEC §9, G9): the
@@ -79,17 +98,29 @@ public struct ConversationSummary: Sendable, Identifiable, Equatable {
     public internal(set) var createdAt: Date
     public internal(set) var title: String?
     public internal(set) var lastEventAt: Date
+    /// Whether this conversation's key is gone for good (SPEC §9.1). Its content
+    /// can't be read again, and the only useful verb left is
+    /// ``ConversationStore/deleteConversation(_:)``. Always `false` in a plaintext
+    /// store.
+    public internal(set) var isKeyDestroyed: Bool
 
     /// Store-side assembly. **Internal on purpose (M4 Phase 0):** this is a read
     /// model, so the store is the only thing entitled to mint one — a
     /// consumer-built summary would assert index facts (`lastEventAt`,
     /// `createdAt`) that no log backs. Consumers read the list; they never
     /// compose it.
-    init(id: ConversationID, createdAt: Date, title: String? = nil, lastEventAt: Date) {
+    init(
+        id: ConversationID,
+        createdAt: Date,
+        title: String? = nil,
+        lastEventAt: Date,
+        isKeyDestroyed: Bool = false
+    ) {
         self.id = id
         self.createdAt = createdAt
         self.title = title
         self.lastEventAt = lastEventAt
+        self.isKeyDestroyed = isKeyDestroyed
     }
 }
 

@@ -1,0 +1,37 @@
+[
+  {
+    "value": "event",
+    "schema_version": 1,
+    "sequence": 4102,
+    "conversation": "01980E5A-0000-7000-8000-000000000001",
+    "key_id": "01980E5A-0000-7000-8000-0000000000A1",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "nonce": "101112131415161718191a1b",
+    "plaintext": "{\"payload\":{\"kind\":\"titleChanged\",\"title\":\"Valley folds 101\"}}",
+    "authenticated_data": "ledgerkit.seal.1\nevent\n01980E5A-0000-7000-8000-000000000001\n01980E5A-0000-7000-8000-0000000000A1\n1\n4102\n",
+    "sealed": "101112131415161718191a1b06dce87730a555d2ae5732662d12003db372742c6fab23dd82ba8a06303331bf72c575779cd2028a5c0cb007ebf47f7e6a9c211c8fef2ad28d2e0b138eeada0f3440fa0e2484eaedb5bc3c851f95"
+  },
+  {
+    "value": "snapshot",
+    "schema_version": 1,
+    "reducer_version": 3,
+    "up_to_sequence": 4100,
+    "conversation": "01980E5A-0000-7000-8000-000000000001",
+    "key_id": "01980E5A-0000-7000-8000-0000000000A1",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "nonce": "202122232425262728292a2b",
+    "plaintext": "{\"title\":\"Valley folds 101\"}",
+    "authenticated_data": "ledgerkit.seal.1\nsnapshot\n01980E5A-0000-7000-8000-000000000001\n01980E5A-0000-7000-8000-0000000000A1\n1\n3\n4100\n",
+    "sealed": "202122232425262728292a2ba918d21918f47f2c205e14afad749180f02f83f0e3f343df5cc74e6f0eb07731ce4b3ffdec98baa1c67bd218"
+  },
+  {
+    "value": "title",
+    "conversation": "01980E5A-0000-7000-8000-000000000001",
+    "key_id": "01980E5A-0000-7000-8000-0000000000A1",
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "nonce": "303132333435363738393a3b",
+    "plaintext": "Valley folds 101 – 折り紙",
+    "authenticated_data": "ledgerkit.seal.1\ntitle\n01980E5A-0000-7000-8000-000000000001\n01980E5A-0000-7000-8000-0000000000A1\n",
+    "sealed": "303132333435363738393a3be5545dac8c166a65455fea9f32a80e59bcc5cfc4e3d8ce9dc43cdbab5c2ad137be2a0139f9bb0751676f90db359d"
+  }
+]

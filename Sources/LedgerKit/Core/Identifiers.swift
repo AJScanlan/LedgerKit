@@ -102,3 +102,12 @@ public struct GenerationAttemptID: LedgerIdentifier {
     public let uuid: UUID
     public init(_ uuid: UUID) { self.uuid = uuid }
 }
+
+/// Identity of one conversation's encryption key (SPEC §9.1).
+///
+/// A random UUID that the app's ``ConversationKeyProvider`` mints and never reuses.
+/// It is stored beside every value the key sealed, so it is wire format.
+public struct ConversationKeyID: LedgerIdentifier {
+    public let uuid: UUID
+    public init(_ uuid: UUID) { self.uuid = uuid }
+}
