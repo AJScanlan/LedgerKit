@@ -1,6 +1,6 @@
 # LedgerKit v0.1 — Design Specification
 
-**Status:** **rev 13 — open since 2026-12-17; six items so far, five from Whisper and one from the 27.3 SDK (Appendix K); the sealed-store item (§9.1) was signed off 2026-12-22.** Rev 12's amendments landed 2026-10-04 at M9 Phase 4 and ratified at the `0.1.0` tag (D67), alongside ADR-001 moving to Accepted and the corpus freeze. Rev 11 was ratified 2026-09-05 at the M8 boundary; rev 10 on 2026-08-16 at the M7 boundary; rev 9 on 2026-08-02 at the M6 boundary; rev 8 on 2026-07-28 at the M5 boundary; rev 7 on 2026-07-26 at the M4 boundary; rev 6 on 2026-07-26 at the M3 boundary; rev 5 on 2026-07-25 at the M2 boundary.
+**Status:** **rev 13 — open since 2026-12-17; seven items so far, six from Whisper and one from the 27.3 SDK (Appendix K); the sealed-store item (§9.1) was signed off 2026-12-22, and its gaps were closed 2026-12-28.** Rev 12's amendments landed 2026-10-04 at M9 Phase 4 and ratified at the `0.1.0` tag (D67), alongside ADR-001 moving to Accepted and the corpus freeze. Rev 11 was ratified 2026-09-05 at the M8 boundary; rev 10 on 2026-08-16 at the M7 boundary; rev 9 on 2026-08-02 at the M6 boundary; rev 8 on 2026-07-28 at the M5 boundary; rev 7 on 2026-07-26 at the M4 boundary; rev 6 on 2026-07-26 at the M3 boundary; rev 5 on 2026-07-25 at the M2 boundary.
 **Date:** 2026-12-17 (rev 12: 2026-10-04, rev 11: 2026-09-05, rev 10: 2026-08-16, rev 9: 2026-08-02, rev 8: 2026-07-28, rev 7: 2026-07-26, rev 6: 2026-07-26, rev 5: 2026-07-25, rev 4: 2026-07-13, rev 3: 2026-07-12, rev 2: 2026-07-12, rev 1: 2026-07-09)
 **Targets:** iOS 27 / macOS 27 (Foundation Models `LanguageModel` protocol as inference substrate)
 **Changes from rev 12:** Appendix K — items from Whisper, the reference app, and the first revision opened by a consumer rather than a milestone. §12's v0.2 bullet gains what Whisper's M0 needs (an encryption hook with a key ID, and the compaction event pulled forward from v0.3); its v0.3 sync inbox gains the per-device envelope fields, deferred with the precondition that makes deferral free; and §11's descriptor naming is made consistent without moving its wire key and its read side gains an off-main-actor stream for consumers that are not SwiftUI. §9.1 is new: the payload encryption hook §12 owed, as **sealed stores**. N11 and §7.1 count `Transcript`'s new `data` entry and ignore it. No invariant weakens and no event kind changes. The event JSON is untouched; what changes is the row around it, and only a store opened with keys writes the new form.
@@ -345,7 +345,7 @@ The single inventory of conditions the reducer skips. Disposition for every row 
 
 **Corollary for the reducer's input.** Rows 1 and 2 are decode failures, so they cannot arise *inside* the fold — it receives decoded events. The fold's input element must therefore be able to represent an unreadable row rather than omit it: a loader that silently drops one turns a row-1/2 condition into a **gap** diagnostic, which is a different and false claim (a gap says the fact is missing; an undecodable row says the fact is present and unintelligible). Reduction consumes a row that is *either* a decoded event *or* a readable key with unreadable contents.
 
-**A sealed row that will not open is row 1; a missing key is not a row at all (rev 13, §9.1).** Four things put a row of a sealed store in row 1: its seal does not authenticate, its seal version is unknown, its key ID is not the conversation's key, or it is not sealed at all. The last matters because accepting a plaintext row would let anyone who can write the file forge history without a key. The envelope is inside the ciphertext, so no identity survives the first three, and the fourth's is not trusted. A row moved from another conversation or sequence fails authentication, so in a sealed store row 1 catches what row 4 catches in a plaintext one. A key that is *unavailable* or *destroyed* is a fact about the conversation, not about a row, and it **throws** (§11). Quarantining it would skip every row and reduce a locked conversation to an empty one, which is a false claim about the log.
+**A sealed row that will not open is row 1; a missing key is not a row at all (rev 13, §9.1).** Four things put a row of a sealed store in row 1: its seal does not authenticate, its seal version is unknown, its key ID is not the conversation's key, or it is not sealed at all. The last matters because accepting a plaintext row would let anyone who can write the file forge history without a key. The envelope is inside the ciphertext, so no identity survives the first three, and the fourth's is not trusted. A payload of the wrong storage class is row 1 in a plaintext store too. A row moved from another conversation or sequence fails authentication, so in a sealed store row 1 catches what row 4 catches in a plaintext one. A key that is *unavailable* or *destroyed* is a fact about the conversation, not about a row, and it **throws** (§11). Quarantining it would skip every row and reduce a locked conversation to an empty one, which is a false claim about the log.
 
 **Deliberate non-rules, recorded so the inventory stays complete (rev 4):** Role adjacency — a `generationStarted` with an assistant parent, or consecutive user-authored siblings — does **not** quarantine; it is wire headroom under store enforcement (§6.1, §6.5). Sequence **gaps** are absences, not skipped events: one diagnostic per contiguous gap, reduction continues (§6.1). And **cascades are expected, not pathological**: a quarantined `generationStarted` (row 8) orphans that generation's deltas, tool records, and terminal, which then quarantine individually under rows 9–10 — a fixture asserts the cascade's exact residue rather than pretending it can't happen (§10). Duplicate **`EventID`** across two rows likewise does **not** quarantine (rev 5): `sequence` is the sole identity reduction depends on (§6.1), and `EventID` earns its keep in debugging, index locality and future log-shipping — none of which the reducer consults. A collision is a generator defect worth finding, not contained loss worth skipping an otherwise-valid fact over.
 
@@ -725,11 +725,11 @@ No field can contain a newline, so the encoding is unambiguous. Because an event
 
 *What the seal does not detect:* a missing row (that is a gap, §6.1), a truncated tail, an older title put back, or the whole file rolled back to an earlier copy.
 
-**Physical shape.** All three tables gain nullable `key_id` and `seal_version` columns, both set or both `NULL`. `events.payload` and `conversations.title` become `ANY` in their `STRICT` tables: TEXT in a plaintext store, BLOB in a sealed one. That needs a table rebuild, which copies existing bytes and never re-encodes them (ADR-001: bytes are the truth). `snapshots` may be dropped and recreated, being disposable.
+**Physical shape.** All three tables gain nullable `key_id` and `seal_version` columns, both set or both `NULL`. `CHECK` constraints require the two together, and tie each `ANY` value's type to them. An untitled row has neither. An event payload of the wrong type is §6.6 row 1, in any store, because `ANY` no longer promises the loader a type. `events.payload` and `conversations.title` become `ANY` in their `STRICT` tables: TEXT in a plaintext store, BLOB in a sealed one. That needs a table rebuild, which copies existing bytes and never re-encodes them (ADR-001: bytes are the truth). `snapshots` may be dropped and recreated, being disposable.
 
-**A store is sealed or it is not.** Opening a store that holds plaintext rows with a provider, or sealed rows without one, throws `encryptionMismatch` and changes nothing. An empty store takes the mode it is opened in. There is no conversion in v0.2: sealing in place would leave the old plaintext in free pages and on flash, and call the result encrypted.
+**A store is sealed or it is not.** Opening with a provider throws `encryptionMismatch` if `events` has rows and none is sealed. Opening without one throws if any event is sealed. Either way nothing changes. A plaintext row among sealed ones is §6.6 row 1, not a mismatch: refusing the store would let one bad row cost every conversation. An empty store takes the mode it is opened in. There is no conversion in v0.2: sealing in place would leave the old plaintext in free pages and on flash, and call the result encrypted.
 
-**Creating.** `createKey` first, then the genesis append. If the append fails, LedgerKit calls `destroyKey` before throwing. A crash between the two leaves a key that protects nothing.
+**Creating.** `createKey` first, then the genesis append. If `createKey` throws, `createConversation` throws `keyUnavailable` and writes nothing. A `CancellationError` passes through as itself. If the append fails, LedgerKit calls `destroyKey` before throwing. A crash between the two leaves a key that protects nothing.
 
 **Deleting.** The order is the guarantee:
 
@@ -743,6 +743,7 @@ Key first, because a crash between 2 and 3 must leave unreadable rows and never 
 
 - `unavailable` throws `keyUnavailable`; `destroyed` throws `keyDestroyed`. Neither reduces anything.
 - A snapshot that will not open is discarded. This is a **fifth** discard condition beside §9's four, with the same cost: a replay.
+- A title that will not open is listed as `nil`, and its row stays in the list. The index is rebuildable, so a bad title must not hide a conversation. It reads the same as an untitled one.
 - The conversation list throws `keyUnavailable` if any key is unavailable, because lock state is the device's and a list missing some of its titles would misreport it. A conversation whose key is destroyed stays in the list with `title == nil` and `isKeyDestroyed == true`, so the app can hide it and finish the delete.
 - A projection or `updates(of:)` stream already attached keeps its last good value when a key becomes unavailable (§11's rule for any read failure that is not deletion).
 - A key that becomes unavailable mid-generation fails the next flush. That is §11's existing case: the verb throws, no terminal is written, and the generation reduces to `.interrupted`. An app that knows a lock is coming should cancel first, while the terminal can still be sealed.
@@ -768,7 +769,7 @@ The test story *is* the differentiation — "how do you even test an FM app?" cu
 7. **Device integration (manual/CI-optional):** real on-device model behind an env flag; availability matrix spot checks.
 8. **Sealed stores (rev 13, §9.1).** P1 and P3 run over a sealed store as well as a plaintext one, with unchanged assertions: sealing must be invisible above the loader. Then the claims only a sealed store makes:
    - **No plaintext at rest:** write a marker string into every content-bearing field, then search the raw bytes of the database, `-wal` and `-shm`; it appears in none. The same search over a plaintext store must *find* it, or the test proves nothing.
-   - **Binding:** move a sealed value to another sequence, conversation, table or schema version, and it lands in §6.6 row 1 (a snapshot is discarded; a title fails to open).
+   - **Binding:** move a sealed value to another sequence, conversation, table or schema version, and it lands in §6.6 row 1 (a snapshot is discarded; a title is listed as `nil`).
    - **Shredding:** copy the files, delete one conversation, then open the *copy* with the surviving provider. The deleted conversation reports `keyDestroyed` and every other one reads.
    - **Delete, crashed at each step:** fail after the cancel, after `destroyKey` and after the `DELETE`. No point leaves a readable conversation behind a destroyed key, and retrying always finishes.
    - **Seal bytes:** one fixture per row of §9.1's table, with a fixed key and nonce, asserted byte for byte. It joins the frozen corpus at the `0.2.0` tag.
@@ -921,9 +922,9 @@ Both projection initializers are `async throws` because attaching *reads the log
 | `unsupportedTarget(message:)` | structurally valid, but v0.1 cannot express the operation — see below |
 | `generationInFlight(ConversationID)` | §6.5's single-flight |
 | `persistenceFailure(description:)` | the backend failed; nothing was recorded |
-| `keyUnavailable(ConversationID)` | the key cannot be had now, usually because the device is locked; retry later |
+| `keyUnavailable(ConversationID)` | the key cannot be had or created now, usually because the device is locked; retry later |
 | `keyDestroyed(ConversationID)` | the key is gone for good; the only useful verb left is `deleteConversation` |
-| `encryptionMismatch` | a store with plaintext rows opened with keys, or one with sealed rows opened without |
+| `encryptionMismatch` | a store whose events are all plaintext opened with keys, or one with any sealed event opened without |
 
 `persistenceFailure` carries **prose, deliberately**: the backend's type never escapes (ADR-003), and what a caller can *do* about a storage failure does not vary by which storage failed. Prose on any of these is non-contractual (ADR-001) — assert on cases and their payloads, never on wording. `CancellationError` also crosses this channel and is deliberately *not* a case here: §7.2 gives it its own meaning, and borrowing Swift's own type says "this is the ordinary cancellation you already know", where a bespoke case would imply LedgerKit had an opinion about a condition it merely observes.
 
@@ -1819,6 +1820,21 @@ first one named is now §9.1, below; the compaction event's is still owed.
      so a crash after the key was destroyed would have made the delete impossible to finish.
   3. **`events.payload` cannot hold ciphertext as declared.** `STRICT` TEXT refuses a BLOB.
   §9 also gains `secure_delete` and a truncating checkpoint after deletes, for every store.
+
+- **§6.6, §9.1, §10, §11: five gaps in sealed stores, closed before any of it was built (from
+  Whisper's slice planning; signed off 2026-12-28).** No wire change.
+  1. **`createKey` throwing had no named error.** It is `keyUnavailable`: §9.1's rule 1 already
+     makes "unavailable" everything that is not "destroyed", and the app wrote the provider, so
+     it can log the cause itself.
+  2. **§9.1 and §6.6 disagreed about a plaintext row among sealed ones.** The first refused the
+     whole store, the second quarantined the row, and the same file met both across a relaunch.
+     The row is quarantined, so a mismatch is now decided by `events` as a whole.
+  3. **`ANY` dropped a guarantee the loader relied on.** `STRICT` TEXT promised it a string.
+     `CHECK` constraints refuse a malformed row on write, and the loader quarantines one that
+     appears anyway.
+  4. **An untitled row in a sealed store looks like a plaintext one**, having nothing to seal.
+     Stated, and the reason the mode is read from `events` and never from the index.
+  5. **A title that will not open had no result.** It is listed as `nil`.
 
 - **N11, §7.1: `Transcript.Entry` has a seventh kind, `data`, and LedgerKit ignores it (from
   the 27.3 SDK pass; no code or wire change).** The 27.2 SDK added it, and `consumedSurface`
