@@ -108,13 +108,16 @@ let package = Package(
         // key those logs may legally contain. Hand-edited, never recorded —
         // there is no record-mode branch that can rewrite it, which is the same
         // reasoning that keeps `frozen/` unwritable.
+        //
+        // `Stores/` holds database files written by past releases, which prove that
+        // a schema migration keeps their bytes. Never regenerated.
         .testTarget(
             name: "LedgerKitTests",
             dependencies: [
                 "LedgerKit",
                 "Understudy",
             ],
-            resources: [.copy("Corpus"), .copy("Registry")]
+            resources: [.copy("Corpus"), .copy("Registry"), .copy("Stores")]
         ),
 
         .testTarget(
