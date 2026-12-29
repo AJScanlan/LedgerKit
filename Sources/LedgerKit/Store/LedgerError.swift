@@ -115,6 +115,18 @@ public enum LedgerError: Error, Sendable, Equatable {
     /// tests and callers benefit, and the standing rule (ADR-001) applies —
     /// **assert the case, never the wording.**
     case persistenceFailure(description: String)
+
+    /// The conversation's key can't be had or created now, usually because the
+    /// device is locked (SPEC §9.1). Retry later.
+    case keyUnavailable(ConversationID)
+
+    /// The conversation's key is gone for good (SPEC §9.1). The only useful verb
+    /// left is ``ConversationStore/deleteConversation(_:)``.
+    case keyDestroyed(ConversationID)
+
+    /// A store whose events are all plaintext was opened with keys, or one with any
+    /// sealed event was opened without (SPEC §9.1). Nothing was changed.
+    case encryptionMismatch
 }
 
 extension LedgerError {
@@ -150,6 +162,12 @@ extension LedgerError: CustomStringConvertible {
             "a generation is already in flight in conversation \(id)"
         case .persistenceFailure(let description):
             "persistence failure: \(description)"
+        case .keyUnavailable(let id):
+            "the key for conversation \(id) is unavailable"
+        case .keyDestroyed(let id):
+            "the key for conversation \(id) has been destroyed"
+        case .encryptionMismatch:
+            "encryption mismatch: a plaintext store opened with keys, or a sealed one without"
         }
     }
 }

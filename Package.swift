@@ -109,6 +109,9 @@ let package = Package(
         // there is no record-mode branch that can rewrite it, which is the same
         // reasoning that keeps `frozen/` unwritable.
         //
+        // `Seals/` holds sealed bytes made by an AES-GCM implementation other than
+        // CryptoKit, which prove the seal is the one SPEC §9.1 describes.
+        //
         // `Stores/` holds database files written by past releases, which prove that
         // a schema migration keeps their bytes. Never regenerated.
         .testTarget(
@@ -117,7 +120,7 @@ let package = Package(
                 "LedgerKit",
                 "Understudy",
             ],
-            resources: [.copy("Corpus"), .copy("Registry"), .copy("Stores")]
+            resources: [.copy("Corpus"), .copy("Registry"), .copy("Seals"), .copy("Stores")]
         ),
 
         .testTarget(

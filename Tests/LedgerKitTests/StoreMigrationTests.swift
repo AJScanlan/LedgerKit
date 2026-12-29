@@ -283,7 +283,9 @@ private func withStoreFile(_ body: (URL) async throws -> Void) async throws {
     try await body(directory.appendingPathComponent("ledger.sqlite"))
 }
 
-private func copyOfStoreFile() throws -> URL {
+/// A new directory holding a copy of the 0.1.0 store as `ledger.sqlite`. The caller
+/// deletes it.
+func copyOfStoreFile() throws -> URL {
     let original = try #require(
         Bundle.module.url(forResource: "ledger-0.1.0", withExtension: "sqlite", subdirectory: "Stores")
     )

@@ -224,6 +224,9 @@ final class AppModel {
         case .persistenceFailure:
             // The disk is the user's problem to know about.
             presentedError = error
+        case .keyUnavailable, .keyDestroyed, .encryptionMismatch:
+            // This app opens a plaintext store, so none of these can reach it.
+            presentedError = error
         case .unknownConversation, .unknownMessage, .ineligibleTarget, .unsupportedTarget:
             // Unreachable through this UI — every target is picked from the tree
             // the projection just rendered. Rendered anyway, because **that is
