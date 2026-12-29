@@ -39,6 +39,40 @@ struct StoreMigrationTests {
         }
     }
 
+    @Test("a title that looks like a number is still the same text")
+    func numericTitlesStayText() throws {
+        try withStoreFile { url in
+            let titles = "SELECT id, created_at, title, last_event_at FROM conversations ORDER BY rowid"
+            do {
+                // No fixture title looks like a number, so three are renamed
+                // before the store migrates.
+                try RawDatabase(url).execute("""
+                    UPDATE conversations SET title =
+                        CASE rowid WHEN 1 THEN '2026' WHEN 2 THEN '007' WHEN 3 THEN '1e3' ELSE title END
+                    """)
+            }
+            let before = try RawDatabase(url).rows(titles)
+            #expect(before.prefix(3).map { $0[2] } == ["2026", "007", "1e3"].map { .text(Data($0.utf8)) })
+
+            try migrate(url)
+            #expect(try RawDatabase(url).rows(titles) == before)
+        }
+    }
+
+    @Test("every table is still STRICT")
+    func tablesStayStrict() throws {
+        try withStoreFile { url in
+            try migrate(url)
+            // `ANY` keeps a value as written only in a STRICT table. In any other
+            // it converts text that looks like a number.
+            let strict = try RawDatabase(url).rows("""
+                SELECT name FROM pragma_table_list
+                WHERE strict = 1 AND name IN ('events', 'conversations', 'snapshots') ORDER BY name
+                """)
+            #expect(strict == ["conversations", "events", "snapshots"].map { [.text(Data($0.utf8))] })
+        }
+    }
+
     @Test("every conversation, and the list, reads as it did before")
     func migratedStoreReadsTheSame() async throws {
         let fixtures = try PlaintextStoreFixture.all()
@@ -102,6 +136,34 @@ struct StoreMigrationTests {
 
             #expect(residue == [ExpectedDiagnostic(damaged, .undecodableEnvelope)])
             #expect(events.filter { $0.sequence != damaged } == fixture.rows.filter { $0.sequence != damaged })
+        }
+    }
+
+    @Test(
+        "a title of the wrong type is listed as untitled, and the list still loads",
+        arguments: ["42", "x'FFFE00'", "CAST(title AS BLOB)"]
+    )
+    func wrongTypedTitleIsListedAsNil(_ wrong: String) async throws {
+        try await withStoreFile { url in
+            try migrate(url)
+            let before = try await SQLitePersistenceStore(.sqlite(at: url)).conversationSummaries()
+            let damaged = try #require(before.first { $0.title != nil })
+            do {
+                let file = try RawDatabase(url)
+                try file.execute("PRAGMA ignore_check_constraints = ON")
+                try file.execute("UPDATE conversations SET title = \(wrong) WHERE id = '\(damaged.id)'")
+            }
+
+            let after = try await SQLitePersistenceStore(.sqlite(at: url)).conversationSummaries()
+            let expected = before.map { summary in
+                summary.id != damaged.id ? summary : ConversationSummary(
+                    id: summary.id,
+                    createdAt: summary.createdAt,
+                    title: nil,
+                    lastEventAt: summary.lastEventAt
+                )
+            }
+            #expect(after == expected)
         }
     }
 

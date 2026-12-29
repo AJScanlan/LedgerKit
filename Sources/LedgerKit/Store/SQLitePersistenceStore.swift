@@ -41,9 +41,10 @@ final class SQLitePersistenceStore: PersistenceStore {
 
     // MARK: - Schema
 
-    /// The schema. One migration today; `DatabaseMigrator` exists because *table*
-    /// shape may evolve even though **data never migrates** — events are
-    /// versioned-and-frozen (ADR-001) and snapshots are discard-on-mismatch (§9).
+    /// The schema. `DatabaseMigrator` exists because *table* shape may evolve even
+    /// though **data never migrates** — events are versioned-and-frozen (ADR-001)
+    /// and snapshots are discard-on-mismatch (§9). A released migration is frozen
+    /// too: stores in the field have already run it, so a change is a new one.
     ///
     /// `STRICT` tables throughout: SQLite's default type affinity would happily
     /// store a string in an integer column, and tenet 1 does not stop being true
@@ -113,21 +114,78 @@ final class SQLitePersistenceStore: PersistenceStore {
                 ) STRICT
                 """)
         }
-        // TODO(human): register the migration that lets these tables hold sealed
-        // values (SPEC §9.1, "Physical shape"). `StoreMigrationTests` is red until
-        // it exists. The contract:
-        //
-        // - Never edit "v1-ledger": 0.1.0 stores have already run it.
-        // - All three tables gain nullable `key_id TEXT` and `seal_version INTEGER`.
-        // - `events.payload` and `conversations.title` become `ANY`, still `STRICT`.
-        //   SQLite cannot change a column's type in place, so create a new table,
-        //   copy the rows, drop the old one and rename.
-        // - Copy `payload` exactly as it is, never through JSON (ADR-001: bytes are
-        //   the truth). `snapshots` may be dropped and recreated instead.
-        // - CHECK, on every table: `key_id` and `seal_version` are both set or both
-        //   NULL. On `events` and `conversations` too: text without a key, a blob
-        //   with one. An untitled conversation has a NULL title and no key.
-        // - Dropping a table drops its indexes.
+        // Room for sealed values (SPEC §9.1, "Physical shape"). Nothing seals yet:
+        // every row this copies, and every row written today, has no key.
+        migrator.registerMigration("v2-ledger") { db in
+            // `payload` and `title` hold text in a plaintext store and a blob in a
+            // sealed one, so they become `ANY`. **That makes `STRICT` load-bearing
+            // here**: in any other table `ANY` converts text that looks like a
+            // number, and a conversation titled "007" comes back as 7.
+            //
+            // The CHECKs replace the type guarantee `ANY` gives up. Each is built
+            // from `IS NULL` and `typeof`, which never return NULL, because SQLite
+            // lets a row in when a CHECK is NULL.
+            let keyColumns = """
+                key_id TEXT,
+                seal_version INTEGER,
+                CHECK ((key_id IS NULL) = (seal_version IS NULL))
+                """
+
+            // SQLite cannot change a column's type in place, so these two tables
+            // are rebuilt: create, copy, drop, rename. The copy is plain SQL and
+            // never decodes a payload, because the stored bytes are the truth
+            // (ADR-001).
+            try db.execute(sql: """
+                CREATE TABLE events_new (
+                    conversation_id TEXT NOT NULL,
+                    sequence INTEGER NOT NULL,
+                    schema_version INTEGER NOT NULL,
+                    payload ANY NOT NULL,
+                    \(keyColumns),
+                    CHECK (typeof(payload) = CASE WHEN key_id IS NULL THEN 'text' ELSE 'blob' END),
+                    PRIMARY KEY (conversation_id, sequence)
+                ) STRICT;
+
+                INSERT INTO events_new (conversation_id, sequence, schema_version, payload)
+                SELECT conversation_id, sequence, schema_version, payload FROM events;
+
+                DROP TABLE events;
+                ALTER TABLE events_new RENAME TO events;
+                """)
+
+            // An untitled conversation has nothing to seal, so a NULL title has no
+            // key in either kind of store.
+            try db.execute(sql: """
+                CREATE TABLE conversations_new (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    title ANY,
+                    last_event_at TEXT NOT NULL,
+                    \(keyColumns),
+                    CHECK (CASE WHEN key_id IS NULL
+                                THEN typeof(title) IN ('text', 'null')
+                                ELSE typeof(title) = 'blob' END)
+                ) STRICT;
+
+                INSERT INTO conversations_new (id, created_at, title, last_event_at)
+                SELECT id, created_at, title, last_event_at FROM conversations;
+
+                DROP TABLE conversations;
+                ALTER TABLE conversations_new RENAME TO conversations;
+
+                -- Dropping the old table dropped its index.
+                CREATE INDEX conversations_by_last_event
+                ON conversations(last_event_at DESC);
+                """)
+
+            // A snapshot is a blob with or without a key, so its columns keep
+            // their types and nothing needs copying.
+            try db.execute(sql: """
+                ALTER TABLE snapshots ADD COLUMN key_id TEXT;
+                ALTER TABLE snapshots ADD COLUMN seal_version INTEGER
+                    CHECK ((key_id IS NULL) = (seal_version IS NULL));
+                """)
+        }
         return migrator
     }
 
@@ -513,10 +571,15 @@ final class SQLitePersistenceStore: PersistenceStore {
                     let createdAt = WireDate.date(from: row["created_at"]),
                     let lastEventAt = WireDate.date(from: row["last_event_at"])
                 else { return nil }
+                // Checked for the reason `events(in:from:)` checks a payload. A
+                // title that is not text costs the title, not the row: the
+                // conversation is still there to open.
+                let value: DatabaseValue = row["title"]
+                let title: String? = if case .string(let text) = value.storage { text } else { nil }
                 return ConversationSummary(
                     id: ConversationID(id),
                     createdAt: createdAt,
-                    title: row["title"],
+                    title: title,
                     lastEventAt: lastEventAt
                 )
             }
